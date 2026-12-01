@@ -1,4 +1,4 @@
--- 商品管理第一版建表脚本，对应 docs/product-management-design.md。
+-- 商品管理第一版建表脚本，后端接口与实现约定见 docs/product-api.md，业务设计由 mini-erp-design 维护。
 -- 一次性执行：目标 schema 中以下 11 张表必须尚不存在；与 schema.sql 中的同名表二选一执行。
 -- 关联使用逻辑 ID，由 Service 在事务中校验存在性、商品归属、引用限制和类目环路。
 -- 主键由应用使用 IdWorker / ASSIGN_ID 生成；主档更新时间和版本递增由应用维护。

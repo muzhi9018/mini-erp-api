@@ -1,4 +1,4 @@
--- 报价单第一版建表脚本，对应 docs/quotation-implementation-plan.md。
+-- 报价单第一版建表脚本，后端接口与实现约定见 docs/quotation-api.md，业务设计由 mini-erp-design 维护。
 -- 未建报价表的已有库在商品表建好后执行。新库由 schema.sql 建表，已建旧表的库执行报价升级脚本。
 -- 初始化系统菜单及角色后执行 20261122_quotation_permissions.sql 配置报价权限。
 -- 报价主表保留全部已发单号。取号在应用事务内按编号日期加锁，再查询当天的最大流水，包含逻辑删除记录。

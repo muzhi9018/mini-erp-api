@@ -1,6 +1,6 @@
 # 商品分类接口
 
-基于 `product-management-design.md` 实施，仅维护内部 `product_category`，与官网分类独立。业务资料只有一套；分类校验、错误信息等系统提示按请求 `Accept-Language` 国际化，支持英文、简体中文和繁体中文，资源位于 `i18n/product/messages*.properties`，中文仅作为资源缺失时的兜底。
+基于 [商品管理需求与验收](../../../Design/mini-erp-design/docs/requirements/product-management/product-management-design.md) 实施，仅维护内部 `product_category`，与官网分类独立。业务资料只有一套；分类校验、错误信息等系统提示按请求 `Accept-Language` 国际化，支持英文、简体中文和繁体中文，资源位于 `i18n/product/messages*.properties`，中文仅作为资源缺失时的兜底。
 
 所有接口要求登录并具备下表权限，返回 `JsonResult<T>`。权限码需在现有菜单、角色授权体系中配置。
 

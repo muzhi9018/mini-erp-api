@@ -15,6 +15,16 @@
 - Lombok
 - Log4j2
 
+## 文档维护
+
+产品需求、业务流程、UI 设计和交互原型统一由 [mini-erp-design](../../Design/mini-erp-design/README.md) 维护，本仓库不再保留重复设计方案。
+
+- 商品需求与 V8 验收：[商品管理设计](../../Design/mini-erp-design/docs/requirements/product-management/product-management-design.md)。
+- 报价规则与 V14 验收：[报价需求与交互设计](../../Design/mini-erp-design/docs/requirements/sales-management/quotation-implementation-plan.md)。
+- 后端接口及实现约定：[商品接口](docs/product-api.md)、[商品分类接口](docs/product-category-api.md)、[报价接口](docs/quotation-api.md)。SQL 和迁移脚本继续维护在 `docs/sql/`。
+
+密码库与官网附件的现有接入文档仍保留在 `docs/`，设计仓库尚无对应的完整需求文档，不能作为已迁移的重复资料删除。设计文档目录只读，需要调整时按 `AGENTS.md` 先询问用户。
+
 ## 项目结构
 
 ```text

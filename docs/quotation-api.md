@@ -205,6 +205,20 @@ VO 不额外忽略实体字段：`gmtCreate`、`gmtModified`、`createUser`、`u
 
 接口不再兼容旧包装。前端源码未在本次后端调整中修改。
 
+## 后端计价、取号与事务约定
+
+业务计算、交互与验收以 [报价需求与交互设计](../../../Design/mini-erp-design/docs/requirements/sales-management/quotation-implementation-plan.md) 为准；本节保留后端实现约定。
+
+- 预览和保存共用 `BigDecimal` 计价逻辑。先计算单价乘数量的行原价，再计算行优惠，汇总行成交额后应用整单优惠；各级金额以 `HALF_UP` 保留两位小数。写入前校验存储范围，不依赖数据库舍入。
+- 编号日期按保存时的 `Asia/Taipei` 系统日期确定，与手填报价时间独立。CNY 使用公历年，TWD 使用公历年减 1911 的民国年，格式为 `QT-<年><MM><DD>-<三位流水>`；两种币种共用当日 `001` 至 `999`，修改不重新取号。
+- 新建事务采用 `READ COMMITTED`。有复制来源时先锁来源报价，校验归属和来源版本；新选商品按商品 ID 升序锁定，再按商品 ID、SKU ID 升序锁定 SKU，校验状态、价格、币种、数量精度与两个版本后获取或创建快照。
+- 取号使用报价模块与编号日期对应的 PostgreSQL 事务级咨询锁 `pg_advisory_xact_lock`。拿到锁后另行查询 `quotation` 当天的 `MAX(daily_sequence)`，查询包含逻辑删除记录；达到 `999` 时拒绝新建。数据库同时保证正式单号及 `(number_date, daily_sequence)` 唯一。
+- 报价、明细和本次新建快照同一事务提交，失败全部回滚，已存在的快照不受影响。可重试的数据库冲突须从整个保存事务重新执行并再次校验版本，不在失败事务中继续写入。
+- 修改和删除先锁报价主表，再校验归属、未删除状态、转单状态和请求 `version`。成功后递增版本，删除保留原单号、明细和快照；后续转单也须在同一报价行锁下检查版本，并与订单创建同事务更新转单状态。
+- 模板维护在同一事务写入主表及明细；删除按范围和归属锁定模板、校验 `version`，逻辑删除模板及有效明细并递增版本。
+
+四张报价业务表的字段、类型、索引和检查约束以 [报价建表脚本](sql/20261122_quotation.sql) 和 [完整表结构](sql/schema.sql) 为准，不在设计仓库维护副本。
+
 ## 数据库部署
 
 本次仅调整协议和代码，不修改四张业务表，不需要数据库迁移。
@@ -214,4 +228,4 @@ VO 不额外忽略实体字段：`gmtCreate`、`gmtModified`、`createUser`、`u
 - 使用旧版报价表的库执行 [报价升级脚本](sql/20261122_quotation_upgrade.sql)，保留 `contact_email` 的既有值。
 - 开单方配置为 `quotation.issuer.name`、`quotation.issuer.contact`、`quotation.issuer.logo-url`。名称默认「建绿新材」。
 
-交互及权限背景见 [报价实施计划](quotation-implementation-plan.md)，接口字段以本文为准。
+交互及权限背景见 [报价需求与交互设计](../../../Design/mini-erp-design/docs/requirements/sales-management/quotation-implementation-plan.md)，接口字段以本文为准。
