@@ -7,6 +7,12 @@
 - 禁止修改前端代码，包括前端项目 `/Users/muzhi/WorkSpace/PersonalProject/Web/mini-erp-web` 中的源码、样式、资源、依赖及配置文件。
 - 后端需求涉及前端配合时，仅说明所需的前端调整，不直接修改前端文件。
 
+## 设计文档
+
+- 当前项目的设计文档目录为 `/Users/muzhi/WorkSpace/PersonalProject/Design/mini-erp-design`，实施过程中可只读查阅。
+- 禁止修改设计文档目录中的任何内容，包括新增、编辑、删除、重命名或移动文件。
+- 实施过程中如确有必要调整设计文档，必须先说明原因并询问用户；获得用户同意后，再给出对应设计文档的具体修改方案，不直接修改设计文档。
+
 ## 分层与命名
 
 - Java 25、Spring Boot、MyBatis-Plus、Lombok、MapStruct Plus；依赖和版本以 `pom.xml` 为准。
