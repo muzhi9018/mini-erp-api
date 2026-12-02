@@ -12,7 +12,7 @@ import com.muzhi.minierp.entity.sales.QuotationTemplateItem;
 import com.muzhi.minierp.enums.QuotationEnum.Scope;
 import com.muzhi.minierp.mapper.sales.QuotationTemplateItemMapper;
 import com.muzhi.minierp.mapper.sales.QuotationTemplateMapper;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.sales.QuotationSkuSelection;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.sales.IQuotationItemService;
@@ -208,7 +208,7 @@ public class QuotationTemplateServiceImpl extends ServiceImpl<QuotationTemplateM
     }
 
     private Long currentUserId() {
-        LoginUser user = SecurityUtils.getCurrentUser();
+        UserPrincipal user = SecurityUtils.getCurrentUser();
         if (user == null || user.getId() == null) {
             throw new AccessDeniedException("quotation.authentication-required");
         }

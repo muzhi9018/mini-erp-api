@@ -1,6 +1,6 @@
 package com.muzhi.minierp.security;
 
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.util.DigestUtils;
@@ -14,12 +14,12 @@ public final class SecurityUtils {
 
     private SecurityUtils() { }
 
-    public static LoginUser getCurrentUser() {
+    public static UserPrincipal getCurrentUser() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !(authentication.getPrincipal() instanceof LoginUser loginUser)) {
+        if (authentication == null || !(authentication.getPrincipal() instanceof UserPrincipal currentUser)) {
             return null;
         }
-        return loginUser;
+        return currentUser;
     }
 
 

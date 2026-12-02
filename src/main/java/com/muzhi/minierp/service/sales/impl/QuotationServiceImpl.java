@@ -20,7 +20,7 @@ import com.muzhi.minierp.mapper.product.ProductSnapshotMapper;
 import com.muzhi.minierp.mapper.product.ProductSnapshotSpecMapper;
 import com.muzhi.minierp.mapper.sales.QuotationItemMapper;
 import com.muzhi.minierp.mapper.sales.QuotationMapper;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.sales.QuotationSkuSelection;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.product.IProductSnapshotService;
@@ -280,7 +280,7 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
     }
 
     private Long currentUserId() {
-        LoginUser user = SecurityUtils.getCurrentUser();
+        UserPrincipal user = SecurityUtils.getCurrentUser();
         if (user == null || user.getId() == null) {
             throw new AccessDeniedException("quotation.authentication-required");
         }
@@ -291,7 +291,7 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
         if (reference.getSourceId() == null) {
             return null;
         }
-        LoginUser user = SecurityUtils.getCurrentUser();
+        UserPrincipal user = SecurityUtils.getCurrentUser();
         boolean canRead = user != null && user.getAuthorities().stream()
                 .anyMatch(authority -> "sales-manager:quotation:query".equals(authority.getAuthority()));
         if (!canRead) {

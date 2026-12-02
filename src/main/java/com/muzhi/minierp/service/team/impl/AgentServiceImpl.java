@@ -14,7 +14,7 @@ import com.muzhi.minierp.enums.TeamEnum;
 import com.muzhi.minierp.exception.BusinessException;
 import com.muzhi.minierp.mapper.team.*;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.team.TeamProfileSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.team.IAgentService;
@@ -139,7 +139,7 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
     @Override
     @Transactional(rollbackFor = Exception.class)
     public IPage<SalespersonVO> mySalespeople(Integer pageNum, Integer pageSize, TeamProfileQueryVO query) {
-        LoginUser currentUser = SecurityUtils.getCurrentUser();
+        UserPrincipal currentUser = SecurityUtils.getCurrentUser();
         Assert.isNull(currentUser, "http.status.unauthorized", "请先登录");
         // 按账号、代理顺序持锁，与账号改绑后写入代理的顺序一致。
         LambdaQueryWrapper<SysUser> userQuery = Wrappers.lambdaQuery();
@@ -209,7 +209,7 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
     }
 
     private AgentVO redact(AgentVO profile) {
-        LoginUser user = SecurityUtils.getCurrentUser();
+        UserPrincipal user = SecurityUtils.getCurrentUser();
         Set<String> permissions = user == null ? Set.of() : AuthorityUtils.authorityListToSet(user.getAuthorities());
         if (!permissions.contains("team-manager:account:bind")) {
             profile.setAccountBinding(null);

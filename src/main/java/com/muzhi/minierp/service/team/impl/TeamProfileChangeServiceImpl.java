@@ -8,7 +8,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.muzhi.minierp.entity.team.TeamProfileChange;
 import com.muzhi.minierp.enums.TeamEnum;
 import com.muzhi.minierp.mapper.team.TeamProfileChangeMapper;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.team.TeamProfileSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.team.ITeamProfileChangeService;
@@ -70,7 +70,7 @@ public class TeamProfileChangeServiceImpl extends ServiceImpl<TeamProfileChangeM
         if (snapshot == null) {
             return;
         }
-        LoginUser user = SecurityUtils.getCurrentUser();
+        UserPrincipal user = SecurityUtils.getCurrentUser();
         Set<String> permissions = user == null ? Set.of() : AuthorityUtils.authorityListToSet(user.getAuthorities());
         if (!permissions.contains("team-manager:account:bind")) {
             snapshot.setUserId(null);

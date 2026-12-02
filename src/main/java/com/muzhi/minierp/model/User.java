@@ -62,5 +62,15 @@ public class User implements Serializable {
      */
     private List<String> permissionCodes;
 
+    /**
+     * 销售身份
+     */
+    private SalespersonIdentity salespersonIdentity;
+
+    /**
+     * 代理身份
+     */
+    private AgentIdentity  agentIdentity;
+
 
 }

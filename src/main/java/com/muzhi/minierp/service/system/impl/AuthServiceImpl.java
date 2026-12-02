@@ -2,7 +2,7 @@ package com.muzhi.minierp.service.system.impl;
 
 import com.muzhi.minierp.enums.RedisKey;
 import com.muzhi.minierp.model.LoginQuery;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.User;
 import com.muzhi.minierp.security.JwtTokenProvider;
 import com.muzhi.minierp.security.SecurityUtils;
@@ -38,18 +38,18 @@ public class AuthServiceImpl implements IAuthService {
     private final RedisTemplate<String, User> redisTemplate;
 
     @Override
-    public LoginUser login(LoginQuery query) {
+    public UserPrincipal login(LoginQuery query) {
         UsernamePasswordAuthenticationToken authenticationToken = new UsernamePasswordAuthenticationToken(query.getUsername(), query.getPassword());
         Authentication authentication = authenticationManager.authenticate(authenticationToken);
-        LoginUser user = (LoginUser) authentication.getPrincipal();
+        UserPrincipal user = (UserPrincipal) authentication.getPrincipal();
         String token = jwtTokenProvider.createToken(user);
         user.setAccessToken(token);
         return user;
     }
 
     @Override
-    public LoginUser getCurrentUser() {
-        LoginUser currentUser = SecurityUtils.getCurrentUser();
+    public UserPrincipal getCurrentUser() {
+        UserPrincipal currentUser = SecurityUtils.getCurrentUser();
         Collection<? extends GrantedAuthority> authorities = currentUser.getAuthorities();
         List<String> permissionCodes = new ArrayList<>(16);
         for (GrantedAuthority authority : authorities) {
@@ -61,7 +61,7 @@ public class AuthServiceImpl implements IAuthService {
 
     @Override
     public void logout() {
-        LoginUser currentUser = SecurityUtils.getCurrentUser();
+        UserPrincipal currentUser = SecurityUtils.getCurrentUser();
         RedisKey.User key = RedisKey.User.USERINFO;
         redisTemplate.delete(key.getKey(currentUser.getUsername()));
     }

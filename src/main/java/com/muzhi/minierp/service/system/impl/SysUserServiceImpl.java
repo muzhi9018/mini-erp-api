@@ -16,7 +16,7 @@ import com.muzhi.minierp.exception.BusinessException;
 import com.muzhi.minierp.mapper.system.SysRoleMapper;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
 import com.muzhi.minierp.mapper.system.SysUserRoleMapper;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.system.ISysUserService;
 import com.muzhi.minierp.util.Assert;
@@ -106,15 +106,15 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void authorizeRole(Long userId, List<Long> roleIds) {
-        LoginUser loginUser = SecurityUtils.getCurrentUser();
-        Assert.isNull(loginUser, "http.status.unauthorized", "请先登录");
-        Long operatorId = loginUser.getId();
+        UserPrincipal currentUser = SecurityUtils.getCurrentUser();
+        Assert.isNull(currentUser, "http.status.unauthorized", "请先登录");
+        Long operatorId = currentUser.getId();
         SysUser user = super.baseMapper.selectById(userId);
         Assert.isNull(user, "system.user.not-found", "用户不存在");
 
         // 授权权限以当前登录角色为准，不提升到账号拥有的最高权限角色。
         LambdaQueryWrapper<SysRole> currentRoleQuery = Wrappers.lambdaQuery();
-        currentRoleQuery.eq(SysRole::getRoleCode, loginUser.getRoleCode());
+        currentRoleQuery.eq(SysRole::getRoleCode, currentUser.getRoleCode());
         SysRole currentRole = sysRoleMapper.selectOne(currentRoleQuery);
         Assert.isNull(currentRole, "system.user-role.operation-forbidden", "无权操作，当前登录角色权限不足");
 
@@ -270,10 +270,10 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void changeCurrentRole(String currentRoleCode) {
-        LoginUser loginUser = SecurityUtils.getCurrentUser();
+        UserPrincipal currentUser = SecurityUtils.getCurrentUser();
         // 锁定用户记录，串行校验并更新同一用户的当前角色。
         LambdaQueryWrapper<SysUser> userQuery = Wrappers.lambdaQuery();
-        userQuery.eq(SysUser::getId, loginUser.getId());
+        userQuery.eq(SysUser::getId, currentUser.getId());
         SysUser user = super.baseMapper.selectOne(userQuery);
         Assert.isNull(user, "system.user.not-found", "用户不存在");
         Assert.isTrue(currentRoleCode.equals(user.getCurrentRoleCode()), "system.user.change-current-role.already-current", "当前角色已经是该角色，无需切换");
@@ -300,9 +300,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void changePassword(String oldPassword, String password) {
-        LoginUser loginUser = SecurityUtils.getCurrentUser();
+        UserPrincipal currentUser = SecurityUtils.getCurrentUser();
         LambdaQueryWrapper<SysUser> userQuery = Wrappers.lambdaQuery();
-        userQuery.eq(SysUser::getId, loginUser.getId());
+        userQuery.eq(SysUser::getId, currentUser.getId());
         SysUser user = super.baseMapper.selectOne(userQuery);
         Assert.isNull(user, "system.user.not-found", "用户不存在");
 

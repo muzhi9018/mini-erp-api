@@ -84,7 +84,7 @@ public void setUsername(String username) {
     this.username = username;
 }
 
-// LoginUser：父类私有字段通过父类 setter 修改，自身数据属性用 this。
+// UserPrincipal：父类私有字段通过父类 setter 修改，自身数据属性用 this。
 super.setUsername(username);
 super.setPassword(null);
 this.enabled = enabled;

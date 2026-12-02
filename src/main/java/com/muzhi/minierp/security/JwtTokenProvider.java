@@ -1,7 +1,8 @@
 package com.muzhi.minierp.security;
 
+import com.muzhi.minierp.enums.DefaultRoleEnum;
 import com.muzhi.minierp.enums.RedisKey;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.User;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtBuilder;
@@ -34,20 +35,20 @@ public class JwtTokenProvider {
     private final RedisTemplate<String, User> redisTemplate;
 
 
-    public String createToken(LoginUser loginUser) {
-        Objects.requireNonNull(loginUser, "loginUser must not be null");
+    public String createToken(UserPrincipal currentUser) {
+        Objects.requireNonNull(currentUser, "currentUser must not be null");
 
         Instant now = Instant.now();
         Instant expireAt = now.plus(properties.getExpireMinutes(), ChronoUnit.MINUTES);
 
         JwtBuilder jwtBuilder = Jwts.builder()
-                .subject(loginUser.getUsername())
+                .subject(currentUser.getUsername())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expireAt))
-                .claim("userId", loginUser.getId())
-                .claim("userNo", loginUser.getUserNo())
-                .claim("roleCode", loginUser.getRoleCode())
-                .claim("tokenType", loginUser.getTokenType())
+                .claim("userId", currentUser.getId())
+                .claim("userNo", currentUser.getUserNo())
+                .claim("roleCode", currentUser.getRoleCode())
+                .claim("tokenType", currentUser.getTokenType())
                 .signWith(this.getSigningKey());
 
         if (StringUtils.hasText(properties.getIssuer())) {
@@ -70,15 +71,15 @@ public class JwtTokenProvider {
     }
 
     public Authentication getAuthentication(String token) {
-        LoginUser loginUser = this.loadLoginUser(token);
+        UserPrincipal currentUser = this.loadLoginUser(token);
         return new UsernamePasswordAuthenticationToken(
-                loginUser,
+                currentUser,
                 null,
-                loginUser.getAuthorities()
+                currentUser.getAuthorities()
         );
     }
 
-    public LoginUser loadLoginUser(String token) {
+    public UserPrincipal loadLoginUser(String token) {
         Claims claims = this.parseClaims(token);
         String roleCode = this.getStringClaim(claims, "roleCode");
 
@@ -88,19 +89,25 @@ public class JwtTokenProvider {
             throw new BadCredentialsException("http.status.unauthorized");
         }
         List<GrantedAuthority> authorities = AuthorityUtils.createAuthorityList(user.getPermissionCodes());
-        LoginUser loginUser = new LoginUser(
+        UserPrincipal currentUser = new UserPrincipal(
                 claims.getSubject(),
                 "",
                 true,
                 authorities
         );
-        loginUser.setId(this.getLongClaim(claims, "userId"));
-        loginUser.setUserNo(this.getStringClaim(claims, "userNo"));
-        loginUser.setTokenType(this.getStringClaim(claims, "tokenType"));
-        loginUser.setRoleCode(roleCode);
-        loginUser.setRealName(user.getRealName());
-        loginUser.setRoles(user.getRoles());
-        return loginUser;
+        currentUser.setId(this.getLongClaim(claims, "userId"));
+        currentUser.setUserNo(this.getStringClaim(claims, "userNo"));
+        currentUser.setTokenType(this.getStringClaim(claims, "tokenType"));
+        currentUser.setRoleCode(roleCode);
+        currentUser.setRealName(user.getRealName());
+        currentUser.setRoles(user.getRoles());
+        if (DefaultRoleEnum.SALES.getRoleCode().equals(roleCode)) {
+            currentUser.setSalespersonIdentity(user.getSalespersonIdentity());
+        }
+        if (DefaultRoleEnum.AGENT.getRoleCode().equals(roleCode)) {
+            currentUser.setAgentIdentity(user.getAgentIdentity());
+        }
+        return currentUser;
     }
 
     private SecretKey getSigningKey() {

@@ -5,14 +5,13 @@ import com.muzhi.minierp.entity.system.SysUser;
 import com.muzhi.minierp.enums.DefaultRoleEnum;
 import com.muzhi.minierp.exception.BusinessException;
 import com.muzhi.minierp.model.JsonResult;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.system.ISysUserService;
 import com.muzhi.minierp.util.Assert;
 import com.muzhi.minierp.vo.SysUserRoleVO;
 import com.muzhi.minierp.vo.SysUserVO;
 import lombok.RequiredArgsConstructor;
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -85,7 +84,7 @@ public class SysUserController {
         Assert.isTrue(userRole.getUserId() == null || userRole.getUserId() <= 0, "system.user-role.user-id-required", "用户ID不能为空且必须大于0");
         List<Long> roleIds = userRole.getRoleIds();
         Assert.isNull(roleIds, "system.user-role.role-ids-required", "角色ID列表不能为空，可传空列表清空角色");
-        LoginUser currentUser = SecurityUtils.getCurrentUser();
+        UserPrincipal currentUser = SecurityUtils.getCurrentUser();
         boolean operatingSelf = currentUser.getId().equals(userRole.getUserId());
         for (Long roleId : roleIds) {
             Assert.isTrue(roleId == null || roleId <= 0, "system.user-role.role-id-required", "角色ID不能为空且必须大于0");

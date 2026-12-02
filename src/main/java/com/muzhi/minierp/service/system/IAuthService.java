@@ -1,7 +1,7 @@
 package com.muzhi.minierp.service.system;
 
 import com.muzhi.minierp.model.LoginQuery;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 
 /**
  * <p>
@@ -20,7 +20,7 @@ public interface IAuthService {
      * @param query 参数
      * @return 返回结果
      */
-    LoginUser login(LoginQuery query);
+    UserPrincipal login(LoginQuery query);
 
     /**
      * 获取当前登陆用户
@@ -28,7 +28,7 @@ public interface IAuthService {
      * @since 2026/1/20 10:29
      * @return 返回结果
      */
-    LoginUser getCurrentUser();
+    UserPrincipal getCurrentUser();
 
     /**
      * 退出登录

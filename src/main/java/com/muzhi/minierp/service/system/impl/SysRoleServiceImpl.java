@@ -16,7 +16,7 @@ import com.muzhi.minierp.mapper.system.SysMenuMapper;
 import com.muzhi.minierp.mapper.system.SysRoleMapper;
 import com.muzhi.minierp.mapper.system.SysRolePermissionMapper;
 import com.muzhi.minierp.mapper.system.SysUserRoleMapper;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.system.ISysRoleService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -188,7 +188,7 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     @Override
     @Transactional
     public void roleAuthorize(SysRoleVO sysRole) {
-        LoginUser currentUser = SecurityUtils.getCurrentUser();
+        UserPrincipal currentUser = SecurityUtils.getCurrentUser();
         String currentRoleCode = currentUser.getRoleCode();
         LambdaQueryWrapper<SysRole> query = Wrappers.lambdaQuery();
         query.eq(SysRole::getRoleCode, currentRoleCode);

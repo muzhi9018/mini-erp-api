@@ -5,9 +5,10 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 import java.io.Serial;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
-import java.util.List;
 
 /**
  * <p>
@@ -17,7 +18,7 @@ import java.util.List;
  * @author Mr.Muzhi
  * @since 2021-03-04 09:37
  */
-public class LoginUser extends User implements UserDetails, CredentialsContainer {
+public class UserPrincipal extends User implements UserDetails, CredentialsContainer {
 
     @Serial
     private static final long serialVersionUID = 6706569988256258964L;
@@ -38,11 +39,11 @@ public class LoginUser extends User implements UserDetails, CredentialsContainer
 
 
 
-    public LoginUser(String username, String password, boolean enabled, Collection<? extends GrantedAuthority> authorities) {
+    public UserPrincipal(String username, String password, boolean enabled, Collection<? extends GrantedAuthority> authorities) {
         this(username, password, enabled, enabled, enabled, enabled, authorities);
     }
 
-    public LoginUser(String username, String password, boolean enabled, boolean accountNonExpired, boolean credentialsNonExpired, boolean accountNonLocked, Collection<? extends GrantedAuthority> authorities) {
+    public UserPrincipal(String username, String password, boolean enabled, boolean accountNonExpired, boolean credentialsNonExpired, boolean accountNonLocked, Collection<? extends GrantedAuthority> authorities) {
         super.setUsername(username);
         super.setPassword(password);
         this.enabled = enabled;

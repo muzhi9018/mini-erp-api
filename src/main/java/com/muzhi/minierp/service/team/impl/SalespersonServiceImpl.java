@@ -14,7 +14,7 @@ import com.muzhi.minierp.enums.SysUserStatus;
 import com.muzhi.minierp.exception.BusinessException;
 import com.muzhi.minierp.mapper.team.*;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.team.TeamProfileSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.team.ISalespersonService;
@@ -226,7 +226,7 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
     }
 
     private SalespersonVO redact(SalespersonVO profile) {
-        LoginUser user = SecurityUtils.getCurrentUser();
+        UserPrincipal user = SecurityUtils.getCurrentUser();
         Set<String> permissions = user == null ? Set.of() : AuthorityUtils.authorityListToSet(user.getAuthorities());
         if (!permissions.contains("team-manager:account:bind")) {
             profile.setAccountBinding(null);

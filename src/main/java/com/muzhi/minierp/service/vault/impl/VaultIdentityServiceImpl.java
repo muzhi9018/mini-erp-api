@@ -12,7 +12,7 @@ import com.muzhi.minierp.enums.VaultEnum;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
 import com.muzhi.minierp.mapper.vault.*;
 import com.muzhi.minierp.model.LoginQuery;
-import com.muzhi.minierp.model.LoginUser;
+import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.vault.*;
 import com.muzhi.minierp.security.vault.VaultContexts;
 import com.muzhi.minierp.service.vault.*;
@@ -68,7 +68,7 @@ public class VaultIdentityServiceImpl implements IVaultIdentityService {
         VaultEnum.Error.INVALID_CREDENTIALS.rejectIf(lockedOwner == null);
         UsernamePasswordAuthenticationToken request = new UsernamePasswordAuthenticationToken(query.getUsername(), query.getPassword());
         Authentication verified = authenticationManager.authenticate(request);
-        LoginUser user = (LoginUser) verified.getPrincipal();
+        UserPrincipal user = (UserPrincipal) verified.getPrincipal();
         Long ownerId = user.getId();
         VaultEnum.Error.INVALID_CREDENTIALS.rejectIf(!lockedOwner.equals(ownerId));
         vaultControl.ensureAccount(ownerId, IdWorker.getId(), VaultCodec.random(32));
