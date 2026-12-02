@@ -14,6 +14,7 @@ import com.muzhi.minierp.enums.TeamEnum;
 import com.muzhi.minierp.exception.BusinessException;
 import com.muzhi.minierp.mapper.team.*;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
+import com.muzhi.minierp.model.AgentIdentity;
 import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.team.TeamProfileSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
@@ -44,9 +45,9 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
 
     private final SalespersonMapper salespersonMapper;
 
-    private final SysUserMapper userMapper;
+    private final SysUserMapper sysUserMapper;
 
-    private final ITeamProfileChangeService changeService;
+    private final ITeamProfileChangeService teamProfileChangeService;
 
     @Override
     public IPage<AgentVO> findByPage(Integer pageNum, Integer pageSize, TeamProfileQueryVO query) {
@@ -83,7 +84,7 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
             throw new BusinessException("team.agent-account-occupied", "账号已关联其他代理档案，请先解除原绑定", e);
         }
         TeamProfileSnapshot after = BeanConvertUtils.convert(profile, TeamProfileSnapshot.class);
-        changeService.append(TeamEnum.ProfileType.AGENT, TeamEnum.Action.CREATE, null, after);
+        teamProfileChangeService.append(TeamEnum.ProfileType.AGENT, TeamEnum.Action.CREATE, null, after);
         AgentVO result = new AgentVO();
         result.setId(profile.getId());
         result.setVersion(profile.getVersion());
@@ -137,25 +138,8 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public IPage<SalespersonVO> mySalespeople(Integer pageNum, Integer pageSize, TeamProfileQueryVO query) {
-        UserPrincipal currentUser = SecurityUtils.getCurrentUser();
-        Assert.isNull(currentUser, "http.status.unauthorized", "请先登录");
-        // 按账号、代理顺序持锁，与账号改绑后写入代理的顺序一致。
-        LambdaQueryWrapper<SysUser> userQuery = Wrappers.lambdaQuery();
-        userQuery.select(SysUser::getId, SysUser::getStatus);
-        userQuery.eq(SysUser::getId, currentUser.getId());
-        userQuery.last("FOR SHARE");
-        SysUser user = userMapper.selectOne(userQuery);
-        Assert.isTrue(user == null || !SysUserStatus.isEnabled(user.getStatus()),
-                "team.current-account-unavailable", "当前账号不可用，无法读取销售员名单");
-        LambdaQueryWrapper<Agent> agentQuery = Wrappers.lambdaQuery();
-        agentQuery.eq(Agent::getUserId, currentUser.getId());
-        agentQuery.last("FOR SHARE");
-        Agent agent = super.baseMapper.selectOne(agentQuery);
-        Assert.isNull(agent, "team.agent-not-bound", "当前账号未关联代理档案，请联系管理员绑定");
-        Assert.isTrue(!TeamEnum.Status.ENABLED.getCode().equals(agent.getStatus()),
-                "team.current-agent-unavailable", "当前代理档案不可用，无法读取销售员名单");
+        AgentIdentity agent = SecurityUtils.getCurrentAgent();
         IPage<SalespersonVO> page = new Page<>(pageNum, pageSize);
         return salespersonMapper.mySalespeople(page, agent.getId(), query);
     }
@@ -178,7 +162,7 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
             query.select(SysUser::getId, SysUser::getStatus);
             query.eq(SysUser::getId, userId);
             query.last("FOR SHARE");
-            SysUser user = userMapper.selectOne(query);
+            SysUser user = sysUserMapper.selectOne(query);
             Assert.isTrue(user == null || !SysUserStatus.isEnabled(user.getStatus()),
                     "team.account-unavailable", "关联账号不存在或已停用，请重新选择");
         }
@@ -200,7 +184,7 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
         }
         profile.setVersion(nextVersion);
         TeamProfileSnapshot after = BeanConvertUtils.convert(profile, TeamProfileSnapshot.class);
-        changeService.append(TeamEnum.ProfileType.AGENT, action, before, after);
+        teamProfileChangeService.append(TeamEnum.ProfileType.AGENT, action, before, after);
         AgentVO result = new AgentVO();
         result.setId(profile.getId());
         result.setVersion(profile.getVersion());

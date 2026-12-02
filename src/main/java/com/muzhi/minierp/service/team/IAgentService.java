@@ -46,7 +46,7 @@ public interface IAgentService extends IService<Agent> {
     AgentVO changeStatus(AgentVO query);
 
     /**
-     * 仅按认证账号查询当前代理名下销售员及两项分配比例。
+     * 按当前登录代理身份查询名下销售员及两项分配比例。
      */
     IPage<SalespersonVO> mySalespeople(Integer pageNum, Integer pageSize, TeamProfileQueryVO query);
 }

@@ -47,7 +47,9 @@
         SELECT id, name, status, agent_commission_share_rate, agent_profit_share_rate
         FROM salesperson
         WHERE agent_id = #{agentId} AND is_deleted = false
-        <if test="query.status != null">AND status = #{query.status}</if>
+        <if test="query.status != null">
+          AND status = #{query.status}
+          </if>
         <if test="query.keyword != null and query.keyword != ''">
             AND (STRPOS(name, #{query.keyword}) > 0 OR CAST(id AS text) = #{query.keyword})
         </if>

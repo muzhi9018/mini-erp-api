@@ -45,9 +45,9 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
 
     private final AgentMapper agentMapper;
 
-    private final SysUserMapper userMapper;
+    private final SysUserMapper sysUserMapper;
 
-    private final ITeamProfileChangeService changeService;
+    private final ITeamProfileChangeService teamProfileChangeService;
 
     @Override
     public IPage<SalespersonVO> findByPage(Integer pageNum, Integer pageSize, TeamProfileQueryVO query) {
@@ -89,7 +89,7 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
             throw new BusinessException("team.salesperson-account-occupied", "账号已关联其他销售员档案，请先解除原绑定", e);
         }
         TeamProfileSnapshot after = BeanConvertUtils.convert(profile, TeamProfileSnapshot.class);
-        changeService.append(TeamEnum.ProfileType.SALESPERSON, TeamEnum.Action.CREATE, null, after);
+        teamProfileChangeService.append(TeamEnum.ProfileType.SALESPERSON, TeamEnum.Action.CREATE, null, after);
         SalespersonVO result = new SalespersonVO();
         result.setId(profile.getId());
         result.setVersion(profile.getVersion());
@@ -195,7 +195,7 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
             query.select(SysUser::getId, SysUser::getStatus);
             query.eq(SysUser::getId, userId);
             query.last("FOR SHARE");
-            SysUser user = userMapper.selectOne(query);
+            SysUser user = sysUserMapper.selectOne(query);
             Assert.isTrue(user == null || !SysUserStatus.isEnabled(user.getStatus()),
                     "team.account-unavailable", "关联账号不存在或已停用，请重新选择");
         }
@@ -217,7 +217,7 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
         }
         profile.setVersion(nextVersion);
         TeamProfileSnapshot after = BeanConvertUtils.convert(profile, TeamProfileSnapshot.class);
-        changeService.append(TeamEnum.ProfileType.SALESPERSON, action, before, after);
+        teamProfileChangeService.append(TeamEnum.ProfileType.SALESPERSON, action, before, after);
         SalespersonVO result = new SalespersonVO();
         result.setId(profile.getId());
         result.setVersion(profile.getVersion());
