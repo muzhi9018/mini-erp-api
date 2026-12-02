@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.muzhi.minierp.model.team.TeamProfileSnapshot;
+import io.github.linpeilie.annotations.AutoMapper;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -22,6 +24,7 @@ import java.time.OffsetDateTime;
  * @author Mr.Muzhi
  * @since 2026-12-02
  */
+@AutoMapper(target = TeamProfileSnapshot.class)
 @Getter
 @Setter
 @ToString
@@ -81,7 +84,7 @@ public class Agent implements Serializable {
     private String phone;
 
     /**
-     * 档案状态：ENABLED=启用，DISABLED=停用，与系统账号及销售员状态独立
+     * 档案状态，参见 {@link com.muzhi.minierp.enums.TeamEnum.Status}，与系统账号及销售员状态独立
      */
     @TableField("status")
     private String status;

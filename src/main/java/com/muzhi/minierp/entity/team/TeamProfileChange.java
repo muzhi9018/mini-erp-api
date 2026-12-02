@@ -1,5 +1,6 @@
 package com.muzhi.minierp.entity.team;
 
+import com.alibaba.fastjson2.annotation.JSONType;
 import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
@@ -27,6 +28,7 @@ import java.time.OffsetDateTime;
 @Getter
 @Setter
 @ToString
+@JSONType(ignores = {"gmtModified", "updateUser", "isDeleted"})
 @TableName(value = "team_profile_change", autoResultMap = true)
 public class TeamProfileChange implements Serializable {
 
@@ -71,7 +73,7 @@ public class TeamProfileChange implements Serializable {
     private Boolean isDeleted;
 
     /**
-     * 档案类型：SALESPERSON=销售员，AGENT=代理
+     * 档案类型，参见 {@link com.muzhi.minierp.enums.TeamEnum.ProfileType}
      */
     @TableField("profile_type")
     private String profileType;
@@ -89,7 +91,7 @@ public class TeamProfileChange implements Serializable {
     private Long profileVersion;
 
     /**
-     * 操作类型：CREATE=新增，UPDATE=编辑（含比例及关系变更），ENABLE=启用，DISABLE=停用
+     * 操作类型，参见 {@link com.muzhi.minierp.enums.TeamEnum.Action}
      */
     @TableField("action")
     private String action;

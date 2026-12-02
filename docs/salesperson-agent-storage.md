@@ -1,6 +1,6 @@
 # 销售员与代理存储约定
 
-业务规则以设计仓库的[销售员与代理档案实施方案](../../../Design/mini-erp-design/docs/requirements/team-management/salesperson-agent-implementation-plan.md)为准。本文仅定义 PostgreSQL 存储与后续后端实现约束，不代表接口已实现。
+业务规则以设计仓库的[销售员与代理档案实施方案](../../../Design/mini-erp-design/docs/requirements/team-management/salesperson-agent-implementation-plan.md)为准。本文定义 PostgreSQL 存储与后端实现约束；已实现接口及联调约定见 [salesperson-agent-api.md](salesperson-agent-api.md)。
 
 ## 安装
 

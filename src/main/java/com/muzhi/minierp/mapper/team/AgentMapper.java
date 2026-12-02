@@ -1,11 +1,14 @@
 package com.muzhi.minierp.mapper.team;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.muzhi.minierp.entity.team.Agent;
+import com.muzhi.minierp.vo.team.*;
+import org.apache.ibatis.annotations.Param;
 
 /**
  * <p>
- * 代理独立业务档案，不维护统一分配比例，首版仅启停不删除 Mapper 接口
+ * 代理档案 Mapper。
  * </p>
  *
  * @author Mr.Muzhi
@@ -13,4 +16,13 @@ import com.muzhi.minierp.entity.team.Agent;
  */
 public interface AgentMapper extends BaseMapper<Agent> {
 
+    /**
+     * 分页读取明确字段及当前关联展示信息。
+     */
+    IPage<AgentVO> findByPage(IPage<AgentVO> page, @Param("query") TeamProfileQueryVO query);
+
+    /**
+     * 读取未删除的档案详情。
+     */
+    AgentVO detail(@Param("id") Long id);
 }

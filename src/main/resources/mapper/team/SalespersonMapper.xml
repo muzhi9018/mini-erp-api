@@ -2,4 +2,56 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.team.SalespersonMapper">
 
+    <resultMap id="profile" type="com.muzhi.minierp.vo.team.SalespersonVO" autoMapping="true">
+        <id property="id" column="id"/>
+        <association property="accountBinding" javaType="com.muzhi.minierp.vo.team.TeamAccountBindingVO" notNullColumn="user_id">
+            <result property="userId" column="user_id"/>
+            <result property="username" column="account_username"/>
+            <result property="status" column="account_status"/>
+            <result property="available" column="account_available"/>
+        </association>
+    </resultMap>
+
+    <sql id="projection">
+        SELECT p.id, p.name, p.phone, p.remark, p.status, p.version,
+            p.gmt_create, p.gmt_modified, p.create_user, p.update_user, p.user_id,
+            u.username AS account_username, u.status AS account_status,
+            COALESCE(u.status = 1, false) AS account_available, p.commission_rate, p.agent_id, p.agent_commission_share_rate, p.agent_profit_share_rate,
+            a.name AS agent_name, a.status AS agent_status
+        FROM salesperson p
+        LEFT JOIN sys_user u ON u.id = p.user_id AND u.is_deleted = false
+        LEFT JOIN agent a ON a.id = p.agent_id AND a.is_deleted = false
+    </sql>
+
+    <select id="findByPage" resultMap="profile">
+        <include refid="projection"/>
+        WHERE p.is_deleted = false
+        <if test="query.keyword != null and query.keyword != ''">
+            AND (STRPOS(p.name, #{query.keyword}) > 0 OR STRPOS(p.phone, #{query.keyword}) > 0
+                OR CAST(p.id AS text) = #{query.keyword})
+        </if>
+        <if test="query.status != null">AND p.status = #{query.status}</if>
+        <if test="query.accountBound != null">
+            AND p.user_id IS <if test="query.accountBound">NOT</if> NULL
+        </if>
+        <if test="query.agentId != null">AND p.agent_id = #{query.agentId}</if>
+        ORDER BY p.gmt_modified DESC, p.id DESC
+    </select>
+
+    <select id="detail" resultMap="profile">
+        <include refid="projection"/>
+        WHERE p.id = #{id} AND p.is_deleted = false
+    </select>
+
+    <select id="mySalespeople" resultType="com.muzhi.minierp.vo.team.SalespersonVO">
+        SELECT id, name, status, agent_commission_share_rate, agent_profit_share_rate
+        FROM salesperson
+        WHERE agent_id = #{agentId} AND is_deleted = false
+        <if test="query.status != null">AND status = #{query.status}</if>
+        <if test="query.keyword != null and query.keyword != ''">
+            AND (STRPOS(name, #{query.keyword}) > 0 OR CAST(id AS text) = #{query.keyword})
+        </if>
+        ORDER BY gmt_modified DESC, id DESC
+    </select>
+
 </mapper>
