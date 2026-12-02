@@ -57,9 +57,7 @@ public class SalespersonController {
      * 新增独立档案，状态固定初始化为启用。
      */
     @PostMapping("/create")
-    @PreAuthorize("hasAuthority('team-manager:salesperson:create')"
-            + " and (#query == null or !#query.hasConfiguration() or hasAuthority('team-manager:commission:update'))"
-            + " and (#query == null or #query.accountBinding == null or hasAuthority('team-manager:salesperson:bind-user'))")
+    @PreAuthorize("hasAuthority('team-manager:salesperson:create') and (#query == null or !#query.hasConfiguration() or hasAuthority('team-manager:salesperson:update-commission')) and (#query == null or #query.accountBinding == null or hasAuthority('team-manager:salesperson:bind-user'))")
     public JsonResult<SalespersonVO> create(@RequestBody SalespersonVO query) {
         this.validateProfile(query);
         SalespersonVO result = salespersonService.create(query);
@@ -70,7 +68,7 @@ public class SalespersonController {
      * 保存资料和显式提交的敏感配置，省略的配置保持原值。
      */
     @PostMapping("/update")
-    @PreAuthorize("hasAuthority('team-manager:salesperson:update') and (#query == null or !#query.hasConfiguration() or hasAuthority('team-manager:commission:update')) and (#query == null or #query.accountBinding == null or hasAuthority('team-manager:salesperson:bind-user'))")
+    @PreAuthorize("hasAuthority('team-manager:salesperson:update') and (#query == null or !#query.hasConfiguration() or hasAuthority('team-manager:salesperson:update-commission')) and (#query == null or #query.accountBinding == null or hasAuthority('team-manager:salesperson:bind-user'))")
     public JsonResult<SalespersonVO> update(@RequestBody SalespersonVO query) {
         this.validateProfile(query);
         TeamProfileValidation.version(query.getId(), query.getVersion());
@@ -125,8 +123,8 @@ public class SalespersonController {
     /**
      * 仅修改自身提成比例，适用于只有提成维护权限的操作者。
      */
-    @PostMapping("/commission/update")
-    @PreAuthorize("hasAuthority('team-manager:commission:update')")
+    @PostMapping("/update/commission")
+    @PreAuthorize("hasAuthority('team-manager:salesperson:update-commission')")
     public JsonResult<SalespersonVO> updateCommission(@RequestBody SalespersonVO query) {
         Assert.isNull(query, "team.request-required", "档案信息不能为空");
         TeamProfileValidation.version(query.getId(), query.getVersion());

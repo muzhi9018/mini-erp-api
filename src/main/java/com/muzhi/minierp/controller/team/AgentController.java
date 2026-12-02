@@ -126,7 +126,7 @@ public class AgentController {
      * 按认证账号读取本人名单，不接收代理 ID。
      */
     @GetMapping("/my-salespeople")
-    @PreAuthorize("hasAuthority('team-manager:agent:my-salespeople')")
+    @PreAuthorize("hasAuthority('team-manager:agent:my-salespeople:query')")
     public JsonResult<IPage<SalespersonVO>> mySalespeople(
             @RequestParam(defaultValue = "1") Integer pageNum,
             @RequestParam(defaultValue = "15") Integer pageSize,
