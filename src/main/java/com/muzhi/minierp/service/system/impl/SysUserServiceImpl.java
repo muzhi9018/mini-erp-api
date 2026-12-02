@@ -226,7 +226,6 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         // 与密码库登录的用户行共享锁互斥，避免检查后又创建密码库账户。
         LambdaQueryWrapper<SysUser> userQuery = Wrappers.lambdaQuery();
         userQuery.eq(SysUser::getId, userId);
-        userQuery.last("FOR UPDATE");
         SysUser user = super.baseMapper.selectOne(userQuery);
         Assert.isNull(user, "system.user.not-found", "用户不存在");
         vaultUserDeletionGuard.requireNoRetainedData(userId);

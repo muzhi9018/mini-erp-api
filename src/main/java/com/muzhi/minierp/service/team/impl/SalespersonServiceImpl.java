@@ -143,8 +143,7 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
         TeamProfileSnapshot before = BeanConvertUtils.convert(profile, TeamProfileSnapshot.class);
         Assert.isTrue(profile.getStatus().equals(query.getStatus()), "team.status-unchanged", "档案已经是目标状态，请重新查询");
         profile.setStatus(query.getStatus());
-        TeamEnum.Action action = TeamEnum.Status.ENABLED.getCode().equals(profile.getStatus())
-                ? TeamEnum.Action.ENABLE : TeamEnum.Action.DISABLE;
+        TeamEnum.Action action = TeamEnum.Status.ENABLED.getCode().equals(profile.getStatus()) ? TeamEnum.Action.ENABLE : TeamEnum.Action.DISABLE;
         LambdaUpdateWrapper<Salesperson> update = Wrappers.lambdaUpdate();
         update.set(Salesperson::getStatus, profile.getStatus());
         return this.save(profile, before, action, update);
@@ -166,7 +165,6 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
         if (agentId != null && !agentId.equals(profile.getAgentId())) {
             LambdaQueryWrapper<Agent> agentQuery = Wrappers.lambdaQuery();
             agentQuery.eq(Agent::getId, agentId);
-            agentQuery.last("FOR SHARE");
             Agent agent = agentMapper.selectOne(agentQuery);
             Assert.isTrue(agent == null || !TeamEnum.Status.ENABLED.getCode().equals(agent.getStatus()),
                     "team.agent-unavailable", "代理不存在或已停用，请重新选择");
@@ -194,7 +192,6 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
             LambdaQueryWrapper<SysUser> query = Wrappers.lambdaQuery();
             query.select(SysUser::getId, SysUser::getStatus);
             query.eq(SysUser::getId, userId);
-            query.last("FOR SHARE");
             SysUser user = sysUserMapper.selectOne(query);
             Assert.isTrue(user == null || !SysUserStatus.isEnabled(user.getStatus()),
                     "team.account-unavailable", "关联账号不存在或已停用，请重新选择");
@@ -228,11 +225,11 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
     private SalespersonVO redact(SalespersonVO profile) {
         UserPrincipal user = SecurityUtils.getCurrentUser();
         Set<String> permissions = user == null ? Set.of() : AuthorityUtils.authorityListToSet(user.getAuthorities());
-        if (!permissions.contains("team-manager:account:bind")) {
-            profile.setAccountBinding(null);
-        }
+//        if (!permissions.contains("team-manager:salesperson:bind-user")) {
+//            profile.setAccountBinding(null);
+//        }
 
-        if (!permissions.contains("team-manager:commission:query")) {
+        if (!permissions.contains("team-manager:salesperson:commission-query")) {
             profile.setCommissionRate(null);
             profile.setAgentCommissionShareRate(null);
             profile.setAgentProfitShareRate(null);

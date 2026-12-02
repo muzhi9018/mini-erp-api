@@ -196,7 +196,6 @@ public class QuotationTemplateServiceImpl extends ServiceImpl<QuotationTemplateM
         Long userId = this.currentUserId();
         LambdaQueryWrapper<QuotationTemplate> query = this.visible(scope, userId, false);
         query.eq(QuotationTemplate::getId, id);
-        query.last(forWrite, "FOR UPDATE");
         QuotationTemplate template = super.baseMapper.selectOne(query);
         Assert.isNull(template, "quotation.template.not-found", "报价模板不存在或已删除");
         return template;

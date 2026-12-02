@@ -69,7 +69,6 @@ public class QuotationItemServiceImpl extends ServiceImpl<QuotationItemMapper, Q
             LambdaQueryWrapper<ProductSku> skuQuery = Wrappers.lambdaQuery();
             skuQuery.in(ProductSku::getId, ids);
             skuQuery.orderByAsc(ProductSku::getProductId, ProductSku::getId);
-            skuQuery.last("FOR UPDATE");
             skus = productSkuMapper.selectList(skuQuery);
         }
 

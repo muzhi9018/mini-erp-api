@@ -75,7 +75,7 @@ public class TeamProfileChangeServiceImpl extends ServiceImpl<TeamProfileChangeM
         if (!permissions.contains("team-manager:account:bind")) {
             snapshot.setUserId(null);
         }
-        if (!permissions.contains("team-manager:commission:query")) {
+        if (!permissions.contains("team-manager:salesperson:commission-query")) {
             snapshot.setCommissionRate(null);
             snapshot.setAgentCommissionShareRate(null);
             snapshot.setAgentProfitShareRate(null);

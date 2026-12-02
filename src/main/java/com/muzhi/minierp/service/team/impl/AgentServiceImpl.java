@@ -161,7 +161,6 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
             LambdaQueryWrapper<SysUser> query = Wrappers.lambdaQuery();
             query.select(SysUser::getId, SysUser::getStatus);
             query.eq(SysUser::getId, userId);
-            query.last("FOR SHARE");
             SysUser user = sysUserMapper.selectOne(query);
             Assert.isTrue(user == null || !SysUserStatus.isEnabled(user.getStatus()),
                     "team.account-unavailable", "关联账号不存在或已停用，请重新选择");
@@ -195,7 +194,7 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
     private AgentVO redact(AgentVO profile) {
         UserPrincipal user = SecurityUtils.getCurrentUser();
         Set<String> permissions = user == null ? Set.of() : AuthorityUtils.authorityListToSet(user.getAuthorities());
-        if (!permissions.contains("team-manager:account:bind")) {
+        if (!permissions.contains("team-manager:agent:bind-user")) {
             profile.setAccountBinding(null);
         }
 

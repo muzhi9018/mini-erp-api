@@ -25,7 +25,7 @@ import java.math.BigDecimal;
 public class TeamProfileSnapshot implements Serializable {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 8210099891351654111L;
 
     /**
      * 业务档案 ID。
