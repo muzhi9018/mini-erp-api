@@ -163,16 +163,12 @@ CREATE TABLE team_profile_change (
     profile_id      bigint NOT NULL,
     profile_version bigint NOT NULL,
     action          varchar(16) NOT NULL,
-    request_id      uuid NOT NULL,
     before_data     jsonb,
     after_data      jsonb NOT NULL
 );
 
 CREATE UNIQUE INDEX uk_team_profile_change_profile_version
     ON team_profile_change (profile_type, profile_id, profile_version);
-
-CREATE UNIQUE INDEX uk_team_profile_change_request
-    ON team_profile_change (request_id);
 
 ALTER TABLE team_profile_change
     ADD CONSTRAINT ck_team_profile_change_type CHECK (
@@ -208,7 +204,6 @@ COMMENT ON COLUMN team_profile_change.profile_type IS '档案类型：SALESPERSO
 COMMENT ON COLUMN team_profile_change.profile_id IS '对应类型的业务档案 ID（逻辑关联），不使用系统用户 ID 代替';
 COMMENT ON COLUMN team_profile_change.profile_version IS '本次写入成功后的档案版本，同一档案每个版本仅一条记录，按版本倒序查询历史';
 COMMENT ON COLUMN team_profile_change.action IS '操作类型：CREATE=新增，UPDATE=编辑（含比例及关系变更），ENABLE=启用，DISABLE=停用';
-COMMENT ON COLUMN team_profile_change.request_id IS '一次写操作的稳定 UUID，同次重试复用，全表唯一，应用结合操作人及内容判断是否为同一次请求';
 COMMENT ON COLUMN team_profile_change.before_data IS '变更前业务字段快照，新增时为空；由服务端明确类型的快照模型生成，不含认证信息';
 COMMENT ON COLUMN team_profile_change.after_data IS '变更后业务字段快照，包含完整关系及比例配置；查询时按字段权限裁剪，禁止原样返回存储 JSON';
 

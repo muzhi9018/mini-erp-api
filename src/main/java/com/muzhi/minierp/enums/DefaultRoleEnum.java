@@ -36,7 +36,7 @@ public enum DefaultRoleEnum {
     /**
      * 代理
      */
-    PROXY(5L, "代理", "PROXY", "建绿新材代理"),
+    AGENT(5L, "代理", "AGENT", "建绿新材代理"),
 
     /**
      * 销售

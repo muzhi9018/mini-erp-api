@@ -13,6 +13,7 @@ import java.sql.*;
  * @since 2026-10-15
  */
 public class VaultArrayTypeHandler extends BaseTypeHandler<String[]> {
+
     @Override
     public void setNonNullParameter(PreparedStatement statement, int index, String[] value, JdbcType type) throws SQLException {
         Array array = statement.getConnection().createArrayOf("text", value);

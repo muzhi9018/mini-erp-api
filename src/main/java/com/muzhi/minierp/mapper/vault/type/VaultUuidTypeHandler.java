@@ -16,6 +16,7 @@ import java.util.UUID;
  */
 @MappedTypes(UUID.class)
 public class VaultUuidTypeHandler extends BaseTypeHandler<UUID> {
+
     @Override
     public void setNonNullParameter(PreparedStatement statement, int index, UUID value, JdbcType type) throws SQLException {
         statement.setObject(index, value);
