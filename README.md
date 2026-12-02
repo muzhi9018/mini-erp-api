@@ -21,6 +21,7 @@
 
 - 商品需求与 V8 验收：[商品管理设计](../../Design/mini-erp-design/docs/requirements/product-management/product-management-design.md)。
 - 报价规则与 V14 验收：[报价需求与交互设计](../../Design/mini-erp-design/docs/requirements/sales-management/quotation-implementation-plan.md)。
+- UI 原型与历史版本：[统一原型工作区](../../Design/mini-erp-design/prototypes/index.html)。本仓库不再保存 `docs/prototypes/` 副本。
 - 销售员与代理：[业务方案](../../Design/mini-erp-design/docs/requirements/team-management/salesperson-agent-implementation-plan.md)、[后端存储约定](docs/salesperson-agent-storage.md)、[增量建表脚本](docs/sql/20261202_salesperson_agent.sql)。
 - 后端接口及实现约定：[商品接口](docs/product-api.md)、[商品分类接口](docs/product-category-api.md)、[报价接口](docs/quotation-api.md)。SQL 和迁移脚本继续维护在 `docs/sql/`。
 
