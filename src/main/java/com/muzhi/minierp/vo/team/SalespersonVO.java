@@ -17,11 +17,10 @@ import java.io.Serial;
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
-@JSONType(ignores = {"isDeleted", "userId"})
 public class SalespersonVO extends Salesperson {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -4360298111753654100L;
 
     /**
      * 可选账号绑定；更新省略时保留，提交空 userId 时解除。

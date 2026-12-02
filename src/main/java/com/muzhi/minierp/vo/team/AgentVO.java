@@ -21,7 +21,7 @@ import java.io.Serial;
 public class AgentVO extends Agent {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -2123122060263953494L;
 
     /**
      * 可选账号绑定；更新省略时保留，提交空 userId 时解除。

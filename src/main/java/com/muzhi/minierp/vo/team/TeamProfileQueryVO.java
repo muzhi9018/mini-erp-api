@@ -2,6 +2,9 @@ package com.muzhi.minierp.vo.team;
 
 import lombok.Data;
 
+import java.io.Serial;
+import java.io.Serializable;
+
 /**
  * <p>
  * 团队档案共用分页筛选，本人名单仅使用关键字和状态。
@@ -11,7 +14,10 @@ import lombok.Data;
  * @since 2026-12-02
  */
 @Data
-public class TeamProfileQueryVO {
+public class TeamProfileQueryVO implements Serializable {
+
+    @Serial
+    private static final long serialVersionUID = -3225423375979601900L;
 
     /**
      * 名称、电话或完整档案 ID。
