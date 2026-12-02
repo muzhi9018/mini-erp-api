@@ -46,14 +46,18 @@ Controller 先按统一空白规则规范化并校验姓名，电话最多 64 �
 
 `profile_type` 为 `SALESPERSON` 或 `AGENT`，`profile_id` 为对应业务档案 ID；操作分为 `CREATE`、`UPDATE`、`ENABLE`、`DISABLE`。普通资料、账号绑定、比例及代理关系变更统一记为 `UPDATE`，具体差异从前后值得出。新增前值为 SQL `NULL`，后值为 JSON 对象；其余操作前后值均为 JSON 对象。历史以档案版本倒序读取，复用版本唯一索引，不增加重复历史索引。
 
-快照由后端明确类型的独立模型生成，仅允许以下业务字段：
+快照统一使用 `model.team.TeamProfileSnapshot`，包含以下业务字段，代理快照中的销售员专属字段为空：
 
 | 档案类型 | 快照字段（按数据库命名列示） |
 | --- | --- |
-| `AGENT` | `id`、`name`、`phone`、`status`、`user_id`、`remark`、`version` |
+| `AGENT` | `id`、`name`、`phone`、`status`、`user_id`、`remark`、`version`；四项销售员专属字段为 `null` |
 | `SALESPERSON` | 代理快照的同名字段，以及 `commission_rate`、`agent_id`、`agent_commission_share_rate`、`agent_profit_share_rate` |
 
-可选字段显式保留 JSON `null`，比例按十进制数保存。操作人、操作时间从记录的 `create_user`、`gmt_create` 读取。禁止序列化整个请求、`SysUser`、密码、令牌或认证资料；JSONB 仅为内部历史存储格式，不作为 HTTP 的无结构入参或原样响应。变更记录仅新增和查询，应用不提供编辑、删除或通用逻辑删除入口。
+`TeamProfileChange.beforeData`、`afterData` 直接声明为 `TeamProfileSnapshot`，通过字段级的 `JsonbTypeHandler` 读写 JSONB，实体开启 `autoResultMap`。JSON 保持下划线字段名，可选字段显式保留 JSON `null`，比例使用 `BigDecimal` 按十进制数保存。已有快照缺失的可选字段读取为空，新增记录的 `before_data` 仍为 SQL `NULL`。代码生成器无法从 JSONB 列推断业务模型，重新生成实体时须保留这两个字段的具体类型、Handler 和 `autoResultMap` 配置。
+
+共用的 `handler.JsonbTypeHandler` 继承 MyBatis-Plus `Fastjson2TypeHandler`，沿用其对象解析和结果读取，通过 `PGobject` 显式指定 PostgreSQL 的 `jsonb` 类型，序列化时保留空值。构造器同时接收 `Class<?>` 和 `Field`，由 MyBatis-Plus 传入字段实际类型，支持 `List<TeamProfileSnapshot>` 等参数化字段；实体属性仍须声明明确的具体类型。实现参考[官方类型处理器文档](https://baomidou.com/guides/type-handler/)及[官方 JSONB 示例](https://github.com/baomidou/mybatis-plus-samples/blob/master/mybatis-plus-sample-jsonb/src/main/java/com/baomidou/mybatisplus/samples/jsonb/entity/JsonbTypeHandler.java)。
+
+操作人、操作时间从记录的 `create_user`、`gmt_create` 读取。禁止序列化整个请求、`SysUser`、密码、令牌或认证资料；JSONB 仅为内部历史存储格式，不作为 HTTP 的无结构入参或原样响应。变更记录仅新增和查询，应用不提供编辑、删除或通用逻辑删除入口。
 
 数据库仅校验快照为对象，不验证快照白名单、前后值是否匹配实际档案、版本是否连续以及操作是否对应状态变化；这些检查与历史只追加规则由 Service 的写入白名单、事务和访问边界保证，不能将建表通过视为审计能力已实现。
 

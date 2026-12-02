@@ -1,4 +1,4 @@
-package com.muzhi.minierp.mapper.vault.type;
+package com.muzhi.minierp.handler;
 
 import org.apache.ibatis.type.BaseTypeHandler;
 import org.apache.ibatis.type.JdbcType;

@@ -1,12 +1,12 @@
 package com.muzhi.minierp.entity.vault;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.muzhi.minierp.mapper.vault.type.*;
+import com.muzhi.minierp.handler.VaultJsonTypeHandler;
+import com.muzhi.minierp.handler.VaultUuidTypeHandler;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.io.Serial;
-import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**

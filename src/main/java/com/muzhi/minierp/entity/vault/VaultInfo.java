@@ -1,7 +1,7 @@
 package com.muzhi.minierp.entity.vault;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.muzhi.minierp.mapper.vault.type.*;
+import com.muzhi.minierp.handler.VaultUuidTypeHandler;
 import com.muzhi.minierp.vo.vault.VaultMetaVO;
 import io.github.linpeilie.annotations.AutoMapper;
 import io.github.linpeilie.annotations.AutoMapping;
@@ -9,7 +9,6 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.io.Serial;
-import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**

@@ -1,7 +1,6 @@
 package com.muzhi.minierp.entity.vault;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.muzhi.minierp.mapper.vault.type.*;
 import lombok.Getter;
 import lombok.Setter;
 
