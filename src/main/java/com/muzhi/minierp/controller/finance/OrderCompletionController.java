@@ -1,11 +1,20 @@
 package com.muzhi.minierp.controller.finance;
 
+import com.muzhi.minierp.model.JsonResult;
+import com.muzhi.minierp.service.finance.IOrderCompletionService;
+import com.muzhi.minierp.vo.finance.OrderCompletionVO;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
  * <p>
- * 订单财务完结记录，保存结算、参考汇率来源及确认时的成本与利润结果，每单唯一且不可覆盖 前端控制器
+ * 订单财务完结预览、提交及完结记录查询接口。
  * </p>
  *
  * @author Mr.Muzhi
@@ -13,6 +22,41 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/orderCompletion")
+@RequiredArgsConstructor
 public class OrderCompletionController {
 
+    private final IOrderCompletionService orderCompletionService;
+
+    /**
+     * 读取已保存的完结记录，未完结时返回空数据。
+     */
+    @GetMapping("/detail")
+    @PreAuthorize("hasAuthority('finance-manager:order-cost:query')")
+    public JsonResult<OrderCompletionVO> detail(@RequestParam Long orderId) {
+        FinanceValidation.id(orderId);
+        OrderCompletionVO result = orderCompletionService.detail(orderId);
+        return JsonResult.success(result);
+    }
+
+    /**
+     * 预览结算金额对应的成本、参考汇率和利润，不保存任何结果。
+     */
+    @PostMapping("/preview")
+    @PreAuthorize("hasAuthority('finance-manager:order-completion:create')")
+    public JsonResult<OrderCompletionVO> preview(@RequestBody OrderCompletionVO form) {
+        FinanceValidation.completion(form);
+        OrderCompletionVO result = orderCompletionService.preview(form);
+        return JsonResult.success(result);
+    }
+
+    /**
+     * 财务确认完结，提交时按最新收款和成本重新计算并锁定订单。
+     */
+    @PostMapping("/complete")
+    @PreAuthorize("hasAuthority('finance-manager:order-completion:create')")
+    public JsonResult<OrderCompletionVO> complete(@RequestBody OrderCompletionVO form) {
+        FinanceValidation.completionConfirmation(form);
+        OrderCompletionVO result = orderCompletionService.complete(form);
+        return JsonResult.success(result);
+    }
 }

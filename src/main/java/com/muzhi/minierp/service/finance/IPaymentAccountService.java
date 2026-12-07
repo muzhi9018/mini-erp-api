@@ -1,7 +1,11 @@
 package com.muzhi.minierp.service.finance;
 
-import com.muzhi.minierp.entity.finance.PaymentAccount;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.muzhi.minierp.entity.finance.PaymentAccount;
+import com.muzhi.minierp.vo.finance.PaymentAccountVO;
+
+import java.util.List;
 
 /**
  * <p>
@@ -13,4 +17,28 @@ import com.baomidou.mybatisplus.extension.service.IService;
  */
 public interface IPaymentAccountService extends IService<PaymentAccount> {
 
+    /**
+     * 分页查询配置，标题、账号、户名分别模糊匹配。
+     */
+    IPage<PaymentAccountVO> listByPage(PaymentAccountVO query, Integer pageNum, Integer pageSize);
+
+    /**
+     * 读取启用账户，供收款录入选择。
+     */
+    List<PaymentAccountVO> options();
+
+    /**
+     * 新增启用账户，初始版本为 0。
+     */
+    PaymentAccountVO create(PaymentAccountVO form);
+
+    /**
+     * 按期望版本修改账户资料。
+     */
+    PaymentAccountVO update(PaymentAccountVO form);
+
+    /**
+     * 按期望版本显式启用或停用账户。
+     */
+    PaymentAccountVO changeStatus(PaymentAccountVO form);
 }

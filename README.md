@@ -23,7 +23,7 @@
 - 报价规则与 V14 验收：[报价需求与交互设计](../../Design/mini-erp-design/docs/requirements/sales-management/quotation-implementation-plan.md)。
 - UI 原型与历史版本：[统一原型工作区](../../Design/mini-erp-design/prototypes/index.html)。本仓库不再保存 `docs/prototypes/` 副本。
 - 销售员与代理：[业务方案](../../Design/mini-erp-design/docs/requirements/team-management/salesperson-agent-implementation-plan.md)、[后端存储约定](docs/salesperson-agent-storage.md)、[增量建表脚本](docs/sql/20261202_salesperson_agent.sql)。
-- 订单：[需求与交互规划](../../Design/mini-erp-design/docs/requirements/sales-management/order-management-plan.md)、[后端存储约定](docs/order-storage.md)、[增量建表脚本](docs/sql/20261203_order.sql)。
+- 订单：[需求与交互规划](../../Design/mini-erp-design/docs/requirements/sales-management/order-management-plan.md)、[后端存储约定](docs/order-storage.md)、[订单与财务接口](docs/order-api.md)、[增量建表脚本](docs/sql/20261203_order.sql)、[权限菜单脚本](docs/sql/20261203_order_permissions.sql)。
 - 后端接口及实现约定：[商品接口](docs/product-api.md)、[商品分类接口](docs/product-category-api.md)、[报价接口](docs/quotation-api.md)。SQL 和迁移脚本继续维护在 `docs/sql/`。
 
 密码库与官网附件的现有接入文档仍保留在 `docs/`，设计仓库尚无对应的完整需求文档，不能作为已迁移的重复资料删除。设计文档目录只读，需要调整时按 `AGENTS.md` 先询问用户。

@@ -273,6 +273,7 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
         query.eq(Quotation::getId, id);
         Long ownerId = this.currentUserId();
         query.eq(Quotation::getOwnerUserId, ownerId);
+        query.last(forWrite, "FOR UPDATE");
         Quotation quotation = super.baseMapper.selectOne(query);
         Assert.isNull(quotation, "quotation.not-found", "报价不存在或已删除");
         return quotation;

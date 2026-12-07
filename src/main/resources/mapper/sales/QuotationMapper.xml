@@ -12,4 +12,11 @@
         WHERE number_date = #{numberDate}
     </select>
 
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.sales.Quotation" useCache="false" flushCache="true">
+        SELECT *
+        FROM quotation
+        WHERE id = #{id} AND is_deleted = false
+        FOR UPDATE
+    </select>
+
 </mapper>

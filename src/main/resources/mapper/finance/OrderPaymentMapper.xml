@@ -2,4 +2,55 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.finance.OrderPaymentMapper">
 
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.finance.OrderPayment" useCache="false" flushCache="true">
+        SELECT *
+        FROM order_payment
+        WHERE id = #{id} AND is_deleted = false
+        FOR UPDATE
+    </select>
+
+    <select id="selectAmountTotals" resultType="com.muzhi.minierp.entity.finance.OrderPayment" useCache="false">
+        SELECT order_id, SUM(amount) AS amount
+        FROM order_payment
+        WHERE is_deleted = false AND status = #{status} AND order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+        GROUP BY order_id
+    </select>
+
+    <select id="selectAmountTotal" resultType="java.math.BigDecimal" useCache="false">
+        SELECT COALESCE(SUM(amount), 0)
+        FROM order_payment
+        WHERE is_deleted = false AND order_id = #{orderId} AND status = #{status}
+    </select>
+
+    <select id="selectReviewPage" resultType="com.muzhi.minierp.vo.finance.OrderPaymentVO" useCache="false">
+        SELECT p.*,
+               o.order_number,
+               o.customer_name,
+               o.status AS order_status,
+               o.currency AS order_currency,
+               COALESCE(NULLIF(su.real_name, ''), su.username) AS recorder_name,
+               COALESCE(NULLIF(ru.real_name, ''), ru.username) AS reviewer_name
+        FROM order_payment p
+        JOIN sales_order o ON o.id = p.order_id AND o.is_deleted = false
+        LEFT JOIN sys_user su ON su.id = p.create_user AND su.is_deleted = false
+        LEFT JOIN sys_user ru ON ru.id = p.reviewed_by AND ru.is_deleted = false
+        WHERE p.is_deleted = false
+        <if test="query.status != null and query.status != ''">
+            AND p.status = #{query.status}
+        </if>
+        <if test="query.orderNumber != null and query.orderNumber != ''">
+            AND o.order_number ILIKE CONCAT('%', #{query.orderNumber}, '%')
+        </if>
+        <if test="query.customerName != null and query.customerName != ''">
+            AND o.customer_name ILIKE CONCAT('%', #{query.customerName}, '%')
+        </if>
+        <if test="query.recorderName != null and query.recorderName != ''">
+            AND COALESCE(NULLIF(su.real_name, ''), su.username) ILIKE CONCAT('%', #{query.recorderName}, '%')
+        </if>
+        ORDER BY p.gmt_create DESC, p.id DESC
+    </select>
+
 </mapper>

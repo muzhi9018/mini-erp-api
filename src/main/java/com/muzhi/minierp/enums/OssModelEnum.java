@@ -33,6 +33,11 @@ public enum OssModelEnum {
      */
     WEBSITE_PRODUCT_CATEGORY("官网商品分类", "WEBSITE_PRODUCT_CATEGORY", "website/product-category"),
 
+    /**
+     * 订单收款凭证
+     */
+    ORDER_PAYMENT_VOUCHER("订单收款凭证", "ORDER_PAYMENT_VOUCHER", "order/payment-voucher"),
+
     ;
 
     /**

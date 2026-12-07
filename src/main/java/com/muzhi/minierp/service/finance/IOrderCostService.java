@@ -1,7 +1,10 @@
 package com.muzhi.minierp.service.finance;
 
-import com.muzhi.minierp.entity.finance.OrderCost;
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.muzhi.minierp.entity.finance.OrderCost;
+import com.muzhi.minierp.vo.finance.OrderCostVO;
+
+import java.util.List;
 
 /**
  * <p>
@@ -13,4 +16,13 @@ import com.baomidou.mybatisplus.extension.service.IService;
  */
 public interface IOrderCostService extends IService<OrderCost> {
 
+    /**
+     * 读取订单已确认成本，采购成本与其他成本分开返回。
+     */
+    List<OrderCostVO> findByOrder(Long orderId);
+
+    /**
+     * 新增人工成本，只能选择启用的人工成本项。
+     */
+    OrderCostVO create(OrderCostVO form);
 }

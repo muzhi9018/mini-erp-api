@@ -1,20 +1,119 @@
 package com.muzhi.minierp.service.finance.impl;
 
-import com.muzhi.minierp.entity.finance.OrderCost;
-import com.muzhi.minierp.mapper.finance.OrderCostMapper;
-import com.muzhi.minierp.service.finance.IOrderCostService;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.IdWorker;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.muzhi.minierp.entity.finance.CostItem;
+import com.muzhi.minierp.entity.finance.OrderCost;
+import com.muzhi.minierp.entity.sales.SalesOrder;
+import com.muzhi.minierp.entity.system.SysUser;
+import com.muzhi.minierp.enums.OrderEnum;
+import com.muzhi.minierp.mapper.finance.CostItemMapper;
+import com.muzhi.minierp.mapper.finance.OrderCostMapper;
+import com.muzhi.minierp.mapper.system.SysUserMapper;
+import com.muzhi.minierp.service.finance.IOrderCostService;
+import com.muzhi.minierp.service.sales.ISalesOrderService;
+import com.muzhi.minierp.util.Assert;
+import com.muzhi.minierp.util.BeanConvertUtils;
+import com.muzhi.minierp.vo.finance.OrderCostVO;
+import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * <p>
- * 订单已确认成本，人工成本与采购完成后自动归集的采购成本分开记录，均使用 CNY 服务实现类
+ * 订单人工成本录入，金额固定 CNY，只归集利润计算，不生成公司付款。
  * </p>
  *
  * @author Mr.Muzhi
  * @since 2026-12-03
  */
 @Service
+@RequiredArgsConstructor
 public class OrderCostServiceImpl extends ServiceImpl<OrderCostMapper, OrderCost> implements IOrderCostService {
 
+    private final ISalesOrderService salesOrderService;
+
+    private final CostItemMapper costItemMapper;
+
+    private final SysUserMapper sysUserMapper;
+
+    @Override
+    public List<OrderCostVO> findByOrder(Long orderId) {
+        salesOrderService.requireReadable(orderId);
+        LambdaQueryWrapper<OrderCost> query = Wrappers.lambdaQuery();
+        query.eq(OrderCost::getOrderId, orderId);
+        query.orderByDesc(OrderCost::getGmtCreate, OrderCost::getId);
+        List<OrderCost> costs = super.baseMapper.selectList(query);
+        List<OrderCostVO> views = BeanConvertUtils.mapList(costs, OrderCostVO.class);
+        this.enrichCreatorNames(views);
+        return views;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public OrderCostVO create(OrderCostVO form) {
+        SalesOrder order = salesOrderService.lockOrder(form.getOrderId());
+        boolean completed = OrderEnum.Status.COMPLETED.getCode().equals(order.getStatus());
+        Assert.isTrue(completed, "order.cost.order-completed", "订单已完结，不能再增加成本");
+
+        CostItem item = costItemMapper.selectById(form.getCostItemId());
+        Assert.isNull(item, "order.cost.item-unavailable", "成本项不存在或已停用");
+        boolean enabled = OrderEnum.ConfigStatus.ENABLED.getCode().equals(item.getStatus());
+        boolean manual = OrderEnum.CostSource.MANUAL.getCode().equals(item.getSource());
+        Assert.isTrue(!enabled || !manual, "order.cost.item-unavailable", "成本项不存在或已停用");
+
+        OrderCost cost = new OrderCost();
+        cost.setId(IdWorker.getId());
+        cost.setOrderId(order.getId());
+        cost.setCostItemId(item.getId());
+        cost.setCostItemName(item.getName());
+        cost.setSource(OrderEnum.CostSource.MANUAL.getCode());
+        cost.setAmount(form.getAmount());
+        cost.setOccurredAt(form.getOccurredAt() == null ? OffsetDateTime.now() : form.getOccurredAt());
+        cost.setRemark(form.getRemark());
+        cost.setIsDeleted(false);
+        super.baseMapper.insert(cost);
+        OrderCostVO view = BeanConvertUtils.convert(cost, OrderCostVO.class);
+        view.setCreatorName(this.userName(cost.getCreateUser()));
+        return view;
+    }
+
+    /**
+     * 批量补入录入人显示名称，避免逐条查询。
+     */
+    private void enrichCreatorNames(List<OrderCostVO> views) {
+        List<Long> ids = views.stream().map(OrderCostVO::getCreateUser)
+                .filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return;
+        }
+        Map<Long, String> names = new HashMap<>();
+        for (SysUser user : sysUserMapper.selectByIds(ids)) {
+            String name = StringUtils.isNotBlank(user.getRealName()) ? user.getRealName() : user.getUsername();
+            names.put(user.getId(), name);
+        }
+        for (OrderCostVO view : views) {
+            view.setCreatorName(names.get(view.getCreateUser()));
+        }
+    }
+
+    private String userName(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null) {
+            return null;
+        }
+        return StringUtils.isNotBlank(user.getRealName()) ? user.getRealName() : user.getUsername();
+    }
 }
