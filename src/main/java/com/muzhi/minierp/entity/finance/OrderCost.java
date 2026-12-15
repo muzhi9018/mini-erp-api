@@ -116,4 +116,10 @@ public class OrderCost implements Serializable {
      */
     @TableField("remark")
     private String remark;
+
+    /**
+     * 创建时的当前角色编码，历史记录可能为空
+     */
+    @TableField("create_role_code")
+    private String createRoleCode;
 }

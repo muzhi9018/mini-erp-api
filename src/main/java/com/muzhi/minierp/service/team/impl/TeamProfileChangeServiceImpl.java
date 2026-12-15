@@ -35,6 +35,7 @@ public class TeamProfileChangeServiceImpl extends ServiceImpl<TeamProfileChangeM
     @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
     public void append(TeamEnum.ProfileType type, TeamEnum.Action action, TeamProfileSnapshot before, TeamProfileSnapshot after) {
         TeamProfileChange change = new TeamProfileChange();
+        change.setOperatorRoleCode(SecurityUtils.getCurrentUser().getRoleCode());
         change.setProfileType(type.getCode());
         change.setProfileId(after.getId());
         change.setProfileVersion(after.getVersion());
@@ -58,22 +59,27 @@ public class TeamProfileChangeServiceImpl extends ServiceImpl<TeamProfileChangeM
     }
 
     private TeamProfileChange redact(TeamProfileChange change) {
-        this.redactSnapshot(change.getBeforeData());
-        this.redactSnapshot(change.getAfterData());
+        boolean agent = TeamEnum.ProfileType.AGENT.getCode().equals(change.getProfileType());
+        String permission = agent ? "team-manager:agent:bind-user" : "team-manager:salesperson:bind-user";
+        this.redactSnapshot(change.getBeforeData(), permission);
+        this.redactSnapshot(change.getAfterData(), permission);
         return change;
     }
 
     /**
      * 仅裁剪本次查询的内存快照，不回写历史记录。
      */
-    private void redactSnapshot(TeamProfileSnapshot snapshot) {
+    private void redactSnapshot(TeamProfileSnapshot snapshot, String permission) {
         if (snapshot == null) {
             return;
         }
         UserPrincipal user = SecurityUtils.getCurrentUser();
         Set<String> permissions = user == null ? Set.of() : AuthorityUtils.authorityListToSet(user.getAuthorities());
-        if (!permissions.contains("team-manager:account:bind")) {
+        if (!permissions.contains(permission)) {
             snapshot.setUserId(null);
+        }
+        if (!permissions.contains("team-manager:salesperson:salary-query")) {
+            snapshot.setBaseSalary(null);
         }
         if (!permissions.contains("team-manager:salesperson:commission-query")) {
             snapshot.setCommissionRate(null);

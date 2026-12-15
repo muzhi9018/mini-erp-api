@@ -28,11 +28,6 @@ public class OrderCompletionVO extends OrderCompletion {
     private BigDecimal referenceDifferenceAmount;
 
     /**
-     * 预览时的成本和收款版本，提交完结时原样回传
-     */
-    private String previewVersion;
-
-    /**
      * 完结人显示名称，读取时补充
      */
     private String creatorName;

@@ -44,4 +44,9 @@ public interface IOrderPaymentService extends IService<OrderPayment> {
      * 财务驳回待审核收款，保留原因和原提交内容。
      */
     OrderPaymentVO reject(OrderPaymentVO reference);
+
+    /**
+     * 按版本修改尚未审核的收款及凭证。
+     */
+    OrderPaymentVO updatePending(OrderPaymentVO form);
 }

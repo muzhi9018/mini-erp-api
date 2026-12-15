@@ -28,7 +28,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.util.Set;
 
 /**
@@ -74,12 +73,10 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
         profile.setRemark(query.getRemark());
         profile.setStatus(TeamEnum.Status.ENABLED.getCode());
         profile.setIsDeleted(false);
-        profile.setVersion(0L);
+        profile.setVersion(0);
 
-        profile.setCommissionRate(BigDecimal.ZERO);
-        if (query.hasConfiguration()) {
-            this.applyConfiguration(profile, query);
-        }
+        this.applyConfiguration(profile, query);
+        profile.setBaseSalary(query.getBaseSalary());
 
         this.applyAccount(profile, query.getAccountBinding());
         try {
@@ -110,6 +107,10 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
         update.set(Salesperson::getPhone, profile.getPhone());
         update.set(Salesperson::getRemark, profile.getRemark());
 
+        if (query.hasSalaryChange()) {
+            profile.setBaseSalary(query.getBaseSalary());
+            update.set(Salesperson::getBaseSalary, profile.getBaseSalary());
+        }
         if (query.hasConfiguration()) {
             this.applyConfiguration(profile, query);
             update.set(Salesperson::getCommissionRate, profile.getCommissionRate());
@@ -165,6 +166,7 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
         if (agentId != null && !agentId.equals(profile.getAgentId())) {
             LambdaQueryWrapper<Agent> agentQuery = Wrappers.lambdaQuery();
             agentQuery.eq(Agent::getId, agentId);
+            agentQuery.last("FOR SHARE");
             Agent agent = agentMapper.selectOne(agentQuery);
             Assert.isTrue(agent == null || !TeamEnum.Status.ENABLED.getCode().equals(agent.getStatus()),
                     "team.agent-unavailable", "代理不存在或已停用，请重新选择");
@@ -175,7 +177,7 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
         profile.setAgentProfitShareRate(query.getAgentProfitShareRate());
     }
 
-    private Salesperson requireProfile(Long id, Long version) {
+    private Salesperson requireProfile(Long id, Integer version) {
         Salesperson profile = super.baseMapper.selectById(id);
         Assert.isNull(profile, "team.profile-not-found", "档案不存在或已删除");
         Assert.isTrue(!profile.getVersion().equals(version), "team.version-conflict", "档案已被修改，请重新读取后确认");
@@ -192,6 +194,7 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
             LambdaQueryWrapper<SysUser> query = Wrappers.lambdaQuery();
             query.select(SysUser::getId, SysUser::getStatus);
             query.eq(SysUser::getId, userId);
+            query.last("FOR SHARE");
             SysUser user = sysUserMapper.selectOne(query);
             Assert.isTrue(user == null || !SysUserStatus.isEnabled(user.getStatus()),
                     "team.account-unavailable", "关联账号不存在或已停用，请重新选择");
@@ -201,18 +204,16 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
 
     private SalespersonVO save(Salesperson profile, TeamProfileSnapshot before, TeamEnum.Action action,
             LambdaUpdateWrapper<Salesperson> update) {
-        Long nextVersion = Math.incrementExact(before.getVersion());
         update.eq(Salesperson::getId, profile.getId());
-        update.eq(Salesperson::getVersion, before.getVersion());
-        update.set(Salesperson::getVersion, nextVersion);
         Salesperson audit = new Salesperson();
+        audit.setVersion(before.getVersion());
         try {
             int updated = super.baseMapper.update(audit, update);
             Assert.isTrue(updated != 1, "team.version-conflict", "档案已被修改，请重新读取后确认");
         } catch (DuplicateKeyException e) {
             throw new BusinessException("team.salesperson-account-occupied", "账号已关联其他销售员档案，请先解除原绑定", e);
         }
-        profile.setVersion(nextVersion);
+        profile.setVersion(audit.getVersion());
         TeamProfileSnapshot after = BeanConvertUtils.convert(profile, TeamProfileSnapshot.class);
         teamProfileChangeService.append(TeamEnum.ProfileType.SALESPERSON, action, before, after);
         SalespersonVO result = new SalespersonVO();
@@ -229,6 +230,13 @@ public class SalespersonServiceImpl extends ServiceImpl<SalespersonMapper, Sales
 //            profile.setAccountBinding(null);
 //        }
 
+        profile.setUserId(null);
+        if (!permissions.contains("team-manager:salesperson:bind-user")) {
+            profile.setAccountBinding(null);
+        }
+        if (!permissions.contains("team-manager:salesperson:salary-query")) {
+            profile.setBaseSalary(null);
+        }
         if (!permissions.contains("team-manager:salesperson:commission-query")) {
             profile.setCommissionRate(null);
             profile.setAgentCommissionShareRate(null);

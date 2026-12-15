@@ -122,4 +122,16 @@ public class OrderCompletion implements Serializable {
      */
     @TableField("profit_amount")
     private BigDecimal profitAmount;
+
+    /**
+     * 创建时的当前角色编码，历史记录可能为空
+     */
+    @TableField("create_role_code")
+    private String createRoleCode;
+
+    /**
+     * 完结时复核的收款和成本版本摘要，历史未知时为空
+     */
+    @TableField("preview_version")
+    private String previewVersion;
 }

@@ -1,5 +1,6 @@
 package com.muzhi.minierp.service.sales.impl;
 
+import com.alibaba.fastjson2.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -16,6 +17,7 @@ import com.muzhi.minierp.entity.system.SysUser;
 import com.muzhi.minierp.entity.team.Agent;
 import com.muzhi.minierp.entity.team.Salesperson;
 import com.muzhi.minierp.enums.CurrencyEnum;
+import com.muzhi.minierp.enums.DefaultRoleEnum;
 import com.muzhi.minierp.enums.OrderEnum;
 import com.muzhi.minierp.enums.TeamEnum;
 import com.muzhi.minierp.exception.BusinessException;
@@ -32,9 +34,12 @@ import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.product.IProductSnapshotService;
 import com.muzhi.minierp.service.sales.ISalesOrderService;
+import com.muzhi.minierp.service.sales.OrderChangeRecorder;
+import com.muzhi.minierp.service.sales.SubmissionHash;
 import com.muzhi.minierp.util.Assert;
 import com.muzhi.minierp.util.BeanConvertUtils;
 import com.muzhi.minierp.vo.product.ProductSnapshotVO;
+import com.muzhi.minierp.vo.sales.SalesOrderChangeVO;
 import com.muzhi.minierp.vo.sales.SalesOrderItemVO;
 import com.muzhi.minierp.vo.sales.SalesOrderVO;
 import lombok.RequiredArgsConstructor;
@@ -73,6 +78,8 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
      */
     private static final String QUERY_ALL_AUTHORITY = "sales-manager:order:query-all";
 
+    private final OrderChangeRecorder changes;
+
     private final QuotationMapper quotationMapper;
 
     private final QuotationItemMapper quotationItemMapper;
@@ -92,32 +99,46 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public SalesOrderVO create(SalesOrderVO form) {
-        SalespersonIdentity identity = SecurityUtils.getCurrentSalesperson();
-        Salesperson salesperson = salespersonMapper.selectById(identity.getId());
-        Assert.isNull(salesperson, "order.salesperson-not-found", "当前账号未绑定可用的销售员档案");
-        boolean disabled = !TeamEnum.Status.ENABLED.getCode().equals(salesperson.getStatus());
-        Assert.isTrue(disabled, "order.salesperson-disabled", "销售员档案已停用，不能创建订单");
+        SecurityUtils.getCurrentSalesperson();
+        UserPrincipal user = SecurityUtils.getCurrentUser();
+        Long userId = user.getId();
+        super.baseMapper.lockRequest(userId, form.getRequestId());
+        String hash = SubmissionHash.digest(form);
+        LambdaQueryWrapper<SalesOrder> retry = Wrappers.lambdaQuery();
+        retry.eq(SalesOrder::getCreateUser, userId);
+        retry.eq(SalesOrder::getRequestId, form.getRequestId());
+        SalesOrder previous = super.baseMapper.selectOne(retry);
+        if (previous != null) {
+            this.checkReadable(previous);
+            Assert.isTrue(!hash.equals(previous.getRequestHash()), "order.request-conflict", "该提交标识已用于其他内容");
+            return this.detail(previous.getId());
+        }
 
+        SalesOrder header = this.ownership();
+        header.setRequestId(form.getRequestId());
+        header.setRequestHash(hash);
+        header.setCreateRoleCode(user.getRoleCode());
         Quotation quotation = form.getQuotationId() == null ? null : this.lockQuotation(form);
+        if (quotation != null) {
+            header.setQuotationVersion(quotation.getVersion());
+        }
         List<SalesOrderItem> items = quotation == null ? this.directItems(form) : this.quotationItems(quotation);
         BigDecimal total = quotation == null ? this.totalOf(items) : quotation.getTotalAmount();
         Assert.isNull(total, "order.amount-required", "订单总售价不能为空");
-
-        SalesOrder header = new SalesOrder();
-        this.applyOwnership(header, salesperson);
         header.setSource(quotation == null ? OrderEnum.Source.DIRECT.getCode() : OrderEnum.Source.QUOTATION.getCode());
         header.setQuotationId(quotation == null ? null : quotation.getId());
         this.applyContent(header, form, quotation, total);
 
-        LocalDate numberDate = LocalDate.now();
+        LocalDate numberDate = LocalDate.now(ZoneId.of("Asia/Taipei"));
         super.baseMapper.lockDailySequence(numberDate);
         Integer maximum = super.baseMapper.selectMaxDailySequence(numberDate);
-        short sequence = SalesOrderServiceImpl.nextSequence(maximum);
+        int sequence = SalesOrderServiceImpl.nextSequence(maximum);
         CurrencyEnum currency = CurrencyEnum.ofCode(header.getCurrency());
         header.setOrderNumber(SalesOrderServiceImpl.formatOrderNumber(numberDate, sequence, currency));
         header.setNumberDate(numberDate);
         header.setDailySequence(sequence);
         header.setId(IdWorker.getId());
+        header.setVersion(0);
         header.setIsDeleted(false);
         try {
             super.baseMapper.insert(header);
@@ -140,18 +161,44 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
     }
 
     /**
-     * 编号日行锁取得后计算下一个流水，两种币种共用每日 1～999。
+     * 预览与正式保存共用归属判断，保存事务持有档案共享锁直到提交。
      */
-    private static short nextSequence(Integer maximum) {
-        int dailyLimit = 999;
+    private SalesOrder ownership() {
+        SalespersonIdentity identity = SecurityUtils.getCurrentSalesperson();
+        LambdaQueryWrapper<Salesperson> query = Wrappers.lambdaQuery();
+        query.eq(Salesperson::getId, identity.getId());
+        query.eq(Salesperson::getUserId, SecurityUtils.getCurrentUser().getId());
+        query.last("FOR SHARE");
+        Salesperson salesperson = salespersonMapper.selectOne(query);
+        Assert.isNull(salesperson, "order.salesperson-not-found", "当前账号未绑定可用的销售员档案");
+        boolean disabled = !TeamEnum.Status.ENABLED.getCode().equals(salesperson.getStatus());
+        Assert.isTrue(disabled, "order.salesperson-disabled", "销售员档案已停用，不能创建订单");
+
+        SalesOrder header = new SalesOrder();
+        this.applyOwnership(header, salesperson);
+        return header;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public SalesOrderVO previewOwnership() {
+        SalesOrder header = this.ownership();
+        return BeanConvertUtils.convert(header, SalesOrderVO.class);
+    }
+
+    /**
+     * 正式订单超过三位后继续递增。
+     */
+    static int nextSequence(Integer maximum) {
+        int dailyLimit = Integer.MAX_VALUE;
         Assert.isTrue(maximum != null && maximum >= dailyLimit, "order.number-exhausted", "今日正式订单号已用完");
-        return maximum == null ? 1 : (short) (maximum + 1);
+        return maximum == null ? 1 : maximum + 1;
     }
 
     /**
      * 按订单币种格式化台北日期和流水号。
      */
-    static String formatOrderNumber(LocalDate date, short sequence, CurrencyEnum currency) {
+    static String formatOrderNumber(LocalDate date, int sequence, CurrencyEnum currency) {
         if (currency == CurrencyEnum.TWD) {
             int republicYear = date.getYear() - 1911;
             return String.format(Locale.ROOT, "SO-%d%02d%02d-%03d", republicYear,
@@ -248,6 +295,7 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
      * 冻结下单时的销售员、代理及三个比例快照，无代理时三项代理字段同时为空。
      */
     private void applyOwnership(SalesOrder header, Salesperson salesperson) {
+        header.setSalespersonVersion(salesperson.getVersion());
         header.setSalespersonId(salesperson.getId());
         header.setSalespersonName(salesperson.getName());
         Assert.isNull(salesperson.getCommissionRate(), "order.commission-missing", "销售员提成比例缺失，请先维护销售员档案");
@@ -259,8 +307,15 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
             header.setAgentProfitShareRate(null);
             return;
         }
-        Agent agent = agentMapper.selectById(salesperson.getAgentId());
-        Assert.isNull(agent, "order.agent-not-found", "下单代理档案不存在");
+        LambdaQueryWrapper<Agent> query = Wrappers.lambdaQuery();
+        query.eq(Agent::getId, salesperson.getAgentId());
+        query.eq(Agent::getStatus, TeamEnum.Status.ENABLED.getCode());
+        query.last("FOR SHARE");
+        Agent agent = agentMapper.selectOne(query);
+        if (agent == null) {
+            return;
+        }
+        header.setAgentVersion(agent.getVersion());
         boolean rateMissing = salesperson.getAgentCommissionShareRate() == null
                 || salesperson.getAgentProfitShareRate() == null;
         Assert.isTrue(rateMissing, "order.agent-rate-missing", "代理分配比例缺失，请先维护销售员档案");
@@ -275,7 +330,8 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
      */
     private void applyContent(SalesOrder header, SalesOrderVO form, Quotation quotation, BigDecimal total) {
         boolean converted = quotation != null;
-        header.setCustomerName(form.getCustomerName().strip());
+        String customer = converted && form.getCustomerName() == null ? quotation.getCustomerName() : form.getCustomerName();
+        header.setCustomerName(StringUtils.trimToNull(customer));
         // 报价转单时请求未提交的客户、收货和备注沿用原报价，提交值用于核对修正。
         header.setContactName(converted && form.getContactName() == null
                 ? quotation.getContactName() : form.getContactName());
@@ -330,8 +386,8 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         update.eq(Quotation::getId, quotation.getId());
         update.eq(Quotation::getOrderGenerated, false);
         update.set(Quotation::getOrderGenerated, true);
-        update.set(Quotation::getVersion, Math.incrementExact(quotation.getVersion()));
         Quotation audit = new Quotation();
+        audit.setVersion(quotation.getVersion());
         int updated = quotationMapper.update(audit, update);
         Assert.isTrue(updated != 1, "order.quotation-generated", "该报价已生成订单，请刷新后确认");
     }
@@ -347,17 +403,23 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
     @Override
     public IPage<SalesOrderVO> list(SalesOrderVO query, Integer pageNum, Integer pageSize) {
         LambdaQueryWrapper<SalesOrder> criteria = Wrappers.lambdaQuery();
-        if (!this.hasAuthority(QUERY_ALL_AUTHORITY)) {
-            SalespersonIdentity identity = SecurityUtils.getCurrentSalesperson();
-            criteria.eq(SalesOrder::getSalespersonId, identity.getId());
+        if (query == null) {
+            query = new SalesOrderVO();
+        }
+        if (!this.canReadAll()) {
+            if (SecurityUtils.currentRole() == DefaultRoleEnum.AGENT) {
+                criteria.eq(SalesOrder::getAgentId, this.currentAgentId());
+            } else {
+                criteria.eq(SalesOrder::getSalespersonId, this.currentSalespersonId());
+            }
         }
         String orderNumber = StringUtils.trimToNull(query.getOrderNumber());
         if (orderNumber != null) {
-            criteria.like(SalesOrder::getOrderNumber, orderNumber);
+            criteria.apply("STRPOS(LOWER(order_number), LOWER({0})) > 0", orderNumber);
         }
         String customerName = StringUtils.trimToNull(query.getCustomerName());
         if (customerName != null) {
-            criteria.like(SalesOrder::getCustomerName, customerName);
+            criteria.apply("STRPOS(LOWER(customer_name), LOWER({0})) > 0", customerName);
         }
         criteria.eq(query.getStatus() != null, SalesOrder::getStatus, query.getStatus());
         criteria.eq(query.getCurrency() != null, SalesOrder::getCurrency, query.getCurrency());
@@ -365,12 +427,12 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         criteria.eq(query.getSalespersonId() != null, SalesOrder::getSalespersonId, query.getSalespersonId());
         criteria.eq(query.getAgentId() != null, SalesOrder::getAgentId, query.getAgentId());
         if (query.getCreatedFrom() != null) {
-            OffsetDateTime from = query.getCreatedFrom().atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime();
+            OffsetDateTime from = query.getCreatedFrom().atStartOfDay(ZoneId.of("Asia/Taipei")).toOffsetDateTime();
             criteria.ge(SalesOrder::getGmtCreate, from);
         }
         if (query.getCreatedTo() != null) {
             LocalDate nextDay = query.getCreatedTo().plusDays(1);
-            OffsetDateTime until = nextDay.atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime();
+            OffsetDateTime until = nextDay.atStartOfDay(ZoneId.of("Asia/Taipei")).toOffsetDateTime();
             criteria.lt(SalesOrder::getGmtCreate, until);
         }
         criteria.orderByDesc(SalesOrder::getGmtCreate, SalesOrder::getId);
@@ -414,6 +476,8 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         Quotation quotation = quotationMapper.selectById(order.getQuotationId());
         if (quotation != null) {
             view.setQuotationNumber(quotation.getQuoteNumber());
+            view.setQuotationDiscountRate(quotation.getDiscountRate());
+            view.setQuotationDiscountedAmount(quotation.getDiscountedAmount());
         }
     }
 
@@ -434,18 +498,19 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
     }
 
     private void checkReadable(SalesOrder order) {
-        if (this.hasAuthority(QUERY_ALL_AUTHORITY)) {
+        if (this.canReadAll()) {
             return;
         }
-        SalespersonIdentity identity = SecurityUtils.getCurrentSalesperson();
-        boolean own = identity.getId().equals(order.getSalespersonId());
+        boolean own = SecurityUtils.currentRole() == DefaultRoleEnum.AGENT
+                ? this.currentAgentId().equals(order.getAgentId())
+                : this.currentSalespersonId().equals(order.getSalespersonId());
         Assert.isTrue(!own, "order.not-found", "订单不存在或已删除");
     }
 
     @Override
     public void refreshPaymentStatus(SalesOrder order) {
         boolean completed = OrderEnum.Status.COMPLETED.getCode().equals(order.getStatus());
-        if (completed) {
+        if (completed || OrderEnum.Status.CANCELLED.getCode().equals(order.getStatus())) {
             return;
         }
         BigDecimal effective = orderPaymentMapper.selectAmountTotal(order.getId(), OrderEnum.PaymentStatus.EFFECTIVE.getCode());
@@ -461,7 +526,10 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         update.eq(SalesOrder::getId, order.getId());
         update.set(SalesOrder::getStatus, target.getCode());
         SalesOrder audit = new SalesOrder();
-        super.baseMapper.update(audit, update);
+        audit.setVersion(order.getVersion());
+        int updated = super.baseMapper.update(audit, update);
+        Assert.isTrue(updated != 1, "order.version-conflict", "订单已更新，请刷新后确认");
+        order.setVersion(audit.getVersion());
         order.setStatus(target.getCode());
     }
 
@@ -479,7 +547,20 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
                 OrderEnum.PaymentStatus.PENDING.getCode());
         Map<Long, BigDecimal> effectiveMap = SalesOrderServiceImpl.amountMap(effective);
         Map<Long, BigDecimal> pendingMap = SalesOrderServiceImpl.amountMap(pending);
+        List<Long> cancelledIds = views.stream()
+                .filter(view -> OrderEnum.Status.CANCELLED.getCode().equals(view.getStatus()))
+                .map(SalesOrderVO::getId)
+                .toList();
+        Map<Long, BigDecimal> historical = Map.of();
+        if (!cancelledIds.isEmpty()) {
+            List<OrderPayment> totals = orderPaymentMapper.selectBeforeCancel(cancelledIds,
+                    OrderEnum.PaymentStatus.EFFECTIVE.getCode());
+            historical = SalesOrderServiceImpl.amountMap(totals);
+        }
         for (SalesOrderVO view : views) {
+            if (OrderEnum.Status.CANCELLED.getCode().equals(view.getStatus())) {
+                view.setConfirmedBeforeCancel(historical.getOrDefault(view.getId(), BigDecimal.ZERO));
+            }
             view.setReceivableAmount(view.getTotalAmount().add(view.getTaxAmount()));
             view.setEffectivePaymentAmount(effectiveMap.getOrDefault(view.getId(), BigDecimal.ZERO));
             view.setPendingPaymentAmount(pendingMap.getOrDefault(view.getId(), BigDecimal.ZERO));
@@ -535,5 +616,165 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
             throw new AccessDeniedException("order.authentication-required");
         }
         return user.getAuthorities().stream().anyMatch(item -> authority.equals(item.getAuthority()));
+    }
+
+    private boolean canReadAll() {
+        return SecurityUtils.isFinanceRole() && this.hasAuthority(QUERY_ALL_AUTHORITY);
+    }
+
+    private Long currentAgentId() {
+        Long id = SecurityUtils.getCurrentAgent().getId();
+        Agent agent = agentMapper.selectById(id);
+        Long userId = SecurityUtils.getCurrentUser().getId();
+        if (agent == null || !userId.equals(agent.getUserId()) || !TeamEnum.Status.ENABLED.getCode().equals(agent.getStatus())) {
+            throw new AccessDeniedException("order.not-found");
+        }
+        return id;
+    }
+
+    private Long currentSalespersonId() {
+        Long id = SecurityUtils.getCurrentSalesperson().getId();
+        Salesperson profile = salespersonMapper.selectById(id);
+        Long userId = SecurityUtils.getCurrentUser().getId();
+        if (profile == null || !userId.equals(profile.getUserId()) || !TeamEnum.Status.ENABLED.getCode().equals(profile.getStatus())) {
+            throw new AccessDeniedException("order.not-found");
+        }
+        return id;
+    }
+
+    private SalesOrder lockForMaintenance(SalesOrderVO form) {
+        if (!SecurityUtils.isFinanceRole() && SecurityUtils.currentRole() != DefaultRoleEnum.SALES) {
+            throw new AccessDeniedException("order.not-found");
+        }
+        return this.lockOrder(form.getId());
+    }
+
+    private void checkVersion(SalesOrder order, SalesOrderVO form) {
+        boolean stale = !order.getVersion().equals(form.getVersion());
+        Assert.isTrue(stale, "order.version-conflict", "订单已更新，请刷新后确认");
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public SalesOrderVO cancel(SalesOrderVO form) {
+        SalesOrder order = this.lockForMaintenance(form);
+        if (OrderEnum.Status.CANCELLED.getCode().equals(order.getStatus())) {
+            return this.detail(order.getId());
+        }
+        this.checkVersion(order, form);
+        boolean open = OrderEnum.Status.RECEIVING.getCode().equals(order.getStatus())
+                || OrderEnum.Status.PENDING_COMPLETION.getCode().equals(order.getStatus());
+        Assert.isTrue(!open, "order.closed", "订单已取消或完结，不能执行此操作");
+        UserPrincipal user = SecurityUtils.getCurrentUser();
+        SalesOrder patch = new SalesOrder();
+        patch.setId(order.getId());
+        patch.setVersion(order.getVersion());
+        patch.setStatusBeforeCancel(order.getStatus());
+        patch.setStatus(OrderEnum.Status.CANCELLED.getCode());
+        patch.setCancelReason(form.getCancelReason().strip());
+        patch.setCancelledBy(user.getId());
+        patch.setCancelRoleCode(user.getRoleCode());
+        patch.setCancelledAt(OffsetDateTime.now());
+        int updated = super.baseMapper.updateById(patch);
+        Assert.isTrue(updated != 1, "order.version-conflict", "订单已更新，请刷新后确认");
+        JSONObject before = JSONObject.of("status", order.getStatus());
+        JSONObject after = JSONObject.from(patch);
+        changes.append(order.getId(), OrderEnum.ChangeTarget.ORDER, order.getId(), patch.getVersion(),
+                OrderEnum.ChangeAction.CANCEL, before, after);
+        this.voidPayments(order.getId());
+        return this.detail(order.getId());
+    }
+
+    /**
+     * 订单行锁串行化收款写入，作废只改变状态并保留审核和凭证。
+     */
+    private void voidPayments(Long orderId) {
+        LambdaQueryWrapper<OrderPayment> query = Wrappers.lambdaQuery();
+        query.eq(OrderPayment::getOrderId, orderId);
+        List<OrderPayment> payments = orderPaymentMapper.selectList(query);
+        for (OrderPayment payment : payments) {
+            JSONObject before = changes.snapshot(payment);
+            OrderPayment patch = new OrderPayment();
+            patch.setId(payment.getId());
+            patch.setVersion(payment.getVersion());
+            patch.setStatusBeforeVoid(payment.getStatus());
+            patch.setStatus(OrderEnum.PaymentStatus.VOIDED.getCode());
+            int updated = orderPaymentMapper.updateById(patch);
+            Assert.isTrue(updated != 1, "order.payment.version-conflict", "收款已更新，请重新核对后审核");
+            OrderPayment saved = orderPaymentMapper.selectById(payment.getId());
+            changes.payment(saved, OrderEnum.ChangeAction.VOID, before);
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public SalesOrderVO updateRemark(SalesOrderVO form) {
+        SalesOrder order = this.lockForMaintenance(form);
+        this.checkVersion(order, form);
+        String remark = StringUtils.defaultIfEmpty(form.getRemark(), null);
+        boolean headerChanged = form.getRemark() != null && !Objects.equals(order.getRemark(), remark);
+        List<SalesOrderItemVO> lines = form.getItems() == null ? List.of() : form.getItems();
+        Map<Long, SalesOrderItem> changed = new HashMap<>();
+        if (!lines.isEmpty()) {
+            List<Long> ids = lines.stream().map(SalesOrderItemVO::getId).toList();
+            LambdaQueryWrapper<SalesOrderItem> query = Wrappers.lambdaQuery();
+            query.eq(SalesOrderItem::getOrderId, order.getId());
+            query.in(SalesOrderItem::getId, ids);
+            List<SalesOrderItem> stored = salesOrderItemMapper.selectList(query);
+            Assert.isTrue(stored.size() != lines.size(), "order.not-found", "订单不存在或已删除");
+            for (SalesOrderItem item : stored) {
+                changed.put(item.getId(), item);
+            }
+            for (SalesOrderItemVO line : lines) {
+                SalesOrderItem old = changed.get(line.getId());
+                if (Objects.equals(old.getRemark(), line.getRemark())) {
+                    changed.remove(line.getId());
+                }
+            }
+        }
+        if (!headerChanged && changed.isEmpty()) {
+            return this.detail(order.getId());
+        }
+
+        LambdaUpdateWrapper<SalesOrder> update = Wrappers.lambdaUpdate();
+        update.eq(SalesOrder::getId, order.getId());
+        if (headerChanged) {
+            update.set(SalesOrder::getRemark, remark);
+        }
+        SalesOrder patch = new SalesOrder();
+        patch.setVersion(order.getVersion());
+        int updated = super.baseMapper.update(patch, update);
+        Assert.isTrue(updated != 1, "order.version-conflict", "订单已更新，请刷新后确认");
+        if (headerChanged) {
+            this.recordRemark(OrderEnum.ChangeTarget.ORDER, patch.getVersion(), order.getId(), order.getId(), order.getRemark(), remark);
+        }
+        for (SalesOrderItemVO line : lines) {
+            SalesOrderItem old = changed.get(line.getId());
+            if (old == null) {
+                continue;
+            }
+            LambdaUpdateWrapper<SalesOrderItem> itemUpdate = Wrappers.lambdaUpdate();
+            itemUpdate.eq(SalesOrderItem::getOrderId, order.getId());
+            itemUpdate.eq(SalesOrderItem::getId, line.getId());
+            itemUpdate.set(SalesOrderItem::getRemark, line.getRemark());
+            SalesOrderItem audit = new SalesOrderItem();
+            int affected = salesOrderItemMapper.update(audit, itemUpdate);
+            Assert.isTrue(affected != 1, "order.not-found", "订单不存在或已删除");
+            this.recordRemark(OrderEnum.ChangeTarget.ORDER_ITEM, patch.getVersion(), order.getId(), line.getId(), old.getRemark(), line.getRemark());
+        }
+        return this.detail(order.getId());
+    }
+
+    private void recordRemark(OrderEnum.ChangeTarget target, Integer version, Long orderId, Long targetId,
+            String previous, String current) {
+        JSONObject before = JSONObject.of("remark", previous);
+        JSONObject after = JSONObject.of("remark", current);
+        changes.append(orderId, target, targetId, version, OrderEnum.ChangeAction.UPDATE_REMARK, before, after);
+    }
+
+    @Override
+    public IPage<SalesOrderChangeVO> history(Long orderId, Integer pageNum, Integer pageSize) {
+        this.requireReadable(orderId);
+        return changes.history(orderId, pageNum, pageSize);
     }
 }

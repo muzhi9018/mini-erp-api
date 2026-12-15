@@ -1,7 +1,7 @@
 package com.muzhi.minierp.entity.vault;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.muzhi.minierp.handler.VaultUuidTypeHandler;
+import com.muzhi.minierp.handler.type.VaultUuidTypeHandler;
 import com.muzhi.minierp.vo.vault.VaultItemVO;
 import io.github.linpeilie.annotations.AutoMapper;
 import lombok.Getter;

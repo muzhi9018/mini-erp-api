@@ -33,7 +33,7 @@ public class OrderCostController {
      * 成本与利润查看单独授权，不随订单查询权限放开。
      */
     @GetMapping("/list")
-    @PreAuthorize("hasAuthority('finance-manager:order-cost:query')")
+    @PreAuthorize("hasAnyAuthority('finance-manager:order-cost:query', 'sales-manager:order:query', 'sales-manager:order:query-all')")
     public JsonResult<List<OrderCostVO>> list(@RequestParam Long orderId) {
         FinanceValidation.id(orderId);
         List<OrderCostVO> result = orderCostService.findByOrder(orderId);

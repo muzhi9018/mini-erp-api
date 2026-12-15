@@ -38,4 +38,9 @@ public interface OrderPaymentMapper extends BaseMapper<OrderPayment> {
      * 财务审核列表，联表带出订单号、客户、订单状态及录入人。
      */
     IPage<OrderPaymentVO> selectReviewPage(IPage<OrderPaymentVO> page, @Param("query") OrderPaymentVO query);
+
+    /**
+     * 汇总取消前已生效的历史收款。
+     */
+    List<OrderPayment> selectBeforeCancel(@Param("orderIds") List<Long> orderIds, @Param("status") String status);
 }

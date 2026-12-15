@@ -41,7 +41,7 @@ public class QuotationVO extends Quotation {
     /**
      * 复制草稿的原报价版本
      */
-    private Long sourceVersion;
+    private Integer sourceVersion;
 
     /**
      * 复制时是否清空客户资料，复制接口必填

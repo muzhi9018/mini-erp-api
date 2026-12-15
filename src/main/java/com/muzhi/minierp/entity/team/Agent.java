@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import com.muzhi.minierp.model.team.TeamProfileSnapshot;
 import io.github.linpeilie.annotations.AutoMapper;
 import lombok.Getter;
@@ -104,6 +105,7 @@ public class Agent implements Serializable {
     /**
      * 档案版本，新增为 0，编辑、启停及账号绑定变更时由应用校验并递增
      */
+    @Version
     @TableField("version")
-    private Long version;
+    private Integer version;
 }

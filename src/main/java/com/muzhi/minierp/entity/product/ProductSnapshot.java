@@ -80,13 +80,13 @@ public class ProductSnapshot implements Serializable {
      * 生成时的商品统一版本，由服务端显式写入，创建后不变，不作为快照行版本递增
      */
     @TableField("version")
-    private Long version;
+    private Integer version;
 
     /**
      * 生成时的来源 SKU 行版本，仅辅助追溯，不参与快照唯一键
      */
     @TableField("source_sku_version")
-    private Long sourceSkuVersion;
+    private Integer sourceSkuVersion;
 
     /**
      * 快照生成时的商品编码

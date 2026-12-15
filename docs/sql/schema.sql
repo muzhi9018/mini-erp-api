@@ -1850,7 +1850,7 @@ CREATE TABLE product (
     description               varchar(2048),
     status                    varchar(16) NOT NULL,
     sort_order                integer DEFAULT 0 NOT NULL,
-    version                   bigint DEFAULT 0 NOT NULL
+    version                   integer DEFAULT 0 NOT NULL
 );
 
 CREATE UNIQUE INDEX uk_product_code
@@ -2056,7 +2056,7 @@ CREATE TABLE product_sku (
     specification_key        varchar(64) NOT NULL,
     status                   varchar(16) NOT NULL,
     sort_order               integer DEFAULT 0 NOT NULL,
-    version                  bigint DEFAULT 0 NOT NULL
+    version                  integer DEFAULT 0 NOT NULL
 );
 
 CREATE UNIQUE INDEX uk_product_sku_code
@@ -2195,8 +2195,8 @@ CREATE TABLE product_snapshot (
     is_deleted                boolean DEFAULT false NOT NULL,
     source_product_id         bigint NOT NULL,
     source_sku_id             bigint NOT NULL,
-    version                   bigint NOT NULL,
-    source_sku_version        bigint NOT NULL,
+    version                   integer NOT NULL,
+    source_sku_version        integer NOT NULL,
     product_code              varchar(64) NOT NULL,
     sku_code                  varchar(64) NOT NULL,
     product_name              varchar(256) NOT NULL,
@@ -2399,7 +2399,7 @@ CREATE TABLE quotation (
     quoted_at                 timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     currency                  varchar(4) NOT NULL,
     order_generated           boolean DEFAULT false NOT NULL,
-    version                   bigint DEFAULT 0 NOT NULL,
+    version                   integer DEFAULT 0 NOT NULL,
     customer_name             varchar(256),
     contact_name              varchar(64),
     contact_phone             varchar(32),
@@ -2576,7 +2576,7 @@ CREATE TABLE quotation_template (
     title         varchar(256) NOT NULL,
     scope         varchar(8) NOT NULL,
     owner_user_id bigint NOT NULL,
-    version       bigint DEFAULT 0 NOT NULL,
+    version       integer DEFAULT 0 NOT NULL,
     discount_rate numeric(5,2),
     remark        varchar(1024)
 );
@@ -2674,7 +2674,7 @@ CREATE TABLE agent (
     status       varchar(16) DEFAULT 'ENABLED' NOT NULL,
     user_id      bigint,
     remark       varchar(1024),
-    version      bigint DEFAULT 0 NOT NULL
+    version      integer DEFAULT 0 NOT NULL
 );
 
 CREATE UNIQUE INDEX uk_agent_user
@@ -2729,13 +2729,14 @@ CREATE TABLE salesperson (
     name                        varchar(128) NOT NULL,
     phone                       varchar(64),
     status                      varchar(16) DEFAULT 'ENABLED' NOT NULL,
-    commission_rate             numeric(5,2) DEFAULT 0 NOT NULL,
+    commission_rate             numeric(5,2) NOT NULL,
     agent_id                    bigint,
     agent_commission_share_rate numeric(5,2),
     agent_profit_share_rate     numeric(5,2),
     user_id                     bigint,
     remark                      varchar(1024),
-    version                     bigint DEFAULT 0 NOT NULL
+    version                     integer DEFAULT 0 NOT NULL,
+    base_salary                 numeric(20,2)
 );
 
 CREATE UNIQUE INDEX uk_salesperson_user
@@ -2790,6 +2791,11 @@ ALTER TABLE salesperson
         version >= 0
     );
 
+ALTER TABLE salesperson
+    ADD CONSTRAINT ck_salesperson_base_salary CHECK (
+        base_salary >= 0 AND base_salary <> 'NaN'
+    );
+
 COMMENT ON TABLE salesperson IS '销售员独立业务档案，保存当前所属代理及逐人分配配置，首版仅启停不删除';
 
 COMMENT ON COLUMN salesperson.id IS '主键';
@@ -2807,7 +2813,8 @@ COMMENT ON COLUMN salesperson.agent_commission_share_rate IS '当前代理从本
 COMMENT ON COLUMN salesperson.agent_profit_share_rate IS '当前代理从公司利润中取得的百分数，10 表示 10%，范围 0～100，保留两位小数，不与另一分配比例合计校验';
 COMMENT ON COLUMN salesperson.user_id IS '可选关联的系统用户 ID（逻辑关联），同类档案全表唯一，可与一份代理档案绑定同一账号';
 COMMENT ON COLUMN salesperson.remark IS '档案备注，纯文本，最多 1000 字符';
-COMMENT ON COLUMN salesperson.version IS '档案统一版本，新增为 0，资料、状态、三个比例、代理关系或账号绑定变更时由应用校验并递增';
+COMMENT ON COLUMN salesperson.version IS '档案统一版本，新增为 0，资料、工资、比例、代理关系、状态或账号绑定变更时递增';
+COMMENT ON COLUMN salesperson.base_salary IS '基本工资（CNY），空表示未配置，显式 0 有效，不进入订单快照';
 
 CREATE TABLE team_profile_change (
     id              bigint NOT NULL PRIMARY KEY,
@@ -2818,10 +2825,11 @@ CREATE TABLE team_profile_change (
     is_deleted      boolean DEFAULT false NOT NULL,
     profile_type    varchar(16) NOT NULL,
     profile_id      bigint NOT NULL,
-    profile_version bigint NOT NULL,
+    profile_version integer NOT NULL,
     action          varchar(16) NOT NULL,
     before_data     jsonb,
-    after_data      jsonb NOT NULL
+    after_data      jsonb NOT NULL,
+    operator_role_code varchar(32)
 );
 
 CREATE UNIQUE INDEX uk_team_profile_change_profile_version
@@ -2862,10 +2870,11 @@ COMMENT ON COLUMN team_profile_change.profile_id IS '对应类型的业务档案
 COMMENT ON COLUMN team_profile_change.profile_version IS '本次写入成功后的档案版本，同一档案每个版本仅一条记录，按版本倒序查询历史';
 COMMENT ON COLUMN team_profile_change.action IS '操作类型：CREATE=新增，UPDATE=编辑（含比例及关系变更），ENABLE=启用，DISABLE=停用';
 COMMENT ON COLUMN team_profile_change.before_data IS '变更前业务字段快照，新增时为空；由服务端明确类型的快照模型生成，不含认证信息';
-COMMENT ON COLUMN team_profile_change.after_data IS '变更后业务字段快照，包含完整关系及比例配置；查询时按字段权限裁剪，禁止原样返回存储 JSON';
+COMMENT ON COLUMN team_profile_change.after_data IS '变更后业务快照，含关系、比例及销售员基本工资，按各自权限裁剪后返回';
+COMMENT ON COLUMN team_profile_change.operator_role_code IS '操作时的当前角色编码，历史记录可能为空';
 
 
--- 订单（对应 20261203_order.sql）
+-- 订单（对应 20261203_order.sql 和 20261215_f0_order_upgrade.sql）
 
 CREATE TABLE payment_account (
     id           bigint NOT NULL PRIMARY KEY,
@@ -2881,7 +2890,7 @@ CREATE TABLE payment_account (
     bank_name    varchar(128) NOT NULL,
     branch_name  varchar(128),
     status       varchar(16) DEFAULT 'ENABLED' NOT NULL,
-    version      bigint DEFAULT 0 NOT NULL
+    version      integer DEFAULT 0 NOT NULL
 );
 
 CREATE INDEX idx_payment_account_modified
@@ -2946,7 +2955,7 @@ CREATE TABLE cost_item (
     description  varchar(512),
     source       varchar(16) DEFAULT 'MANUAL' NOT NULL,
     status       varchar(16) DEFAULT 'ENABLED' NOT NULL,
-    version      bigint DEFAULT 0 NOT NULL
+    version      integer DEFAULT 0 NOT NULL
 );
 
 CREATE UNIQUE INDEX uk_cost_item_enabled_name
@@ -3002,9 +3011,9 @@ CREATE TABLE sales_order (
     create_user                 bigint,
     update_user                 bigint,
     is_deleted                  boolean DEFAULT false NOT NULL,
-    order_number                varchar(16) NOT NULL,
+    order_number                varchar(32) NOT NULL,
     number_date                 date NOT NULL,
-    daily_sequence              smallint NOT NULL,
+    daily_sequence              integer NOT NULL,
     salesperson_id              bigint NOT NULL,
     salesperson_name            varchar(128) NOT NULL,
     agent_id                    bigint,
@@ -3015,7 +3024,7 @@ CREATE TABLE sales_order (
     source                      varchar(16) NOT NULL,
     quotation_id                bigint,
     status                      varchar(32) DEFAULT 'RECEIVING' NOT NULL,
-    customer_name               varchar(256) NOT NULL,
+    customer_name               varchar(256),
     contact_name                varchar(64),
     contact_phone               varchar(64),
     shipping_recipient          varchar(64),
@@ -3027,7 +3036,19 @@ CREATE TABLE sales_order (
     total_amount                numeric(20,2) NOT NULL,
     invoice_type                varchar(16) DEFAULT 'NONE' NOT NULL,
     tax_rate                    numeric(5,2),
-    tax_amount                  numeric(20,2) DEFAULT 0 NOT NULL
+    tax_amount                  numeric(20,2) DEFAULT 0 NOT NULL,
+    version                     integer DEFAULT 0 NOT NULL,
+    salesperson_version         integer,
+    agent_version               integer,
+    quotation_version           integer,
+    create_role_code            varchar(32),
+    request_id                  uuid,
+    request_hash                varchar(64),
+    status_before_cancel        varchar(32),
+    cancel_reason               varchar(1024),
+    cancelled_by                bigint,
+    cancel_role_code            varchar(32),
+    cancelled_at                timestamp with time zone
 );
 
 CREATE UNIQUE INDEX uk_sales_order_order_number
@@ -3052,9 +3073,17 @@ CREATE INDEX idx_sales_order_status_created
     ON sales_order (status, gmt_create DESC, id DESC)
     WHERE is_deleted = false;
 
+CREATE UNIQUE INDEX uk_sales_order_creator_request
+    ON sales_order (create_user, request_id)
+    WHERE request_id IS NOT NULL;
+
+CREATE INDEX idx_sales_order_agent_created
+    ON sales_order (agent_id, gmt_create DESC, id DESC)
+    WHERE is_deleted = false AND agent_id IS NOT NULL;
+
 ALTER TABLE sales_order
     ADD CONSTRAINT ck_sales_order_daily_sequence CHECK (
-        daily_sequence BETWEEN 1 AND 999
+        daily_sequence > 0
     );
 
 ALTER TABLE sales_order
@@ -3084,7 +3113,7 @@ ALTER TABLE sales_order
 
 ALTER TABLE sales_order
     ADD CONSTRAINT ck_sales_order_status CHECK (
-        status IN ('RECEIVING', 'PENDING_COMPLETION', 'COMPLETED')
+        status IN ('RECEIVING', 'PENDING_COMPLETION', 'COMPLETED', 'CANCELLED')
     );
 
 ALTER TABLE sales_order
@@ -3115,6 +3144,32 @@ ALTER TABLE sales_order
         agent_profit_share_rate BETWEEN 0 AND 100
     );
 
+ALTER TABLE sales_order
+    ADD CONSTRAINT ck_sales_order_version CHECK (
+        version >= 0
+        AND (salesperson_version IS NULL OR salesperson_version >= 0)
+        AND (agent_version IS NULL OR (agent_id IS NOT NULL AND agent_version >= 0))
+        AND (quotation_version IS NULL OR (quotation_id IS NOT NULL AND quotation_version >= 0))
+    );
+
+ALTER TABLE sales_order
+    ADD CONSTRAINT ck_sales_order_request CHECK (
+        (request_id IS NULL AND request_hash IS NULL)
+        OR (request_id IS NOT NULL AND create_user IS NOT NULL
+            AND request_hash IS NOT NULL AND request_hash ~ '^[0-9a-f]{64}$')
+    );
+
+ALTER TABLE sales_order
+    ADD CONSTRAINT ck_sales_order_cancel CHECK (
+        (status = 'CANCELLED' AND status_before_cancel IS NOT NULL
+            AND status_before_cancel IN ('RECEIVING', 'PENDING_COMPLETION')
+            AND cancel_reason IS NOT NULL AND cancel_reason ~ '[^[:space:]]'
+            AND cancelled_by IS NOT NULL AND cancelled_at IS NOT NULL
+            AND cancel_role_code IS NOT NULL AND cancel_role_code ~ '[^[:space:]]')
+        OR (status <> 'CANCELLED' AND status_before_cancel IS NULL AND cancel_reason IS NULL
+            AND cancelled_by IS NULL AND cancelled_at IS NULL AND cancel_role_code IS NULL)
+    );
+
 COMMENT ON TABLE sales_order IS '正式销售订单，保存归属、下单时代理及比例快照、客户收货、成交与开票结果';
 
 COMMENT ON COLUMN sales_order.id IS '主键';
@@ -3125,7 +3180,7 @@ COMMENT ON COLUMN sales_order.update_user IS '更新者';
 COMMENT ON COLUMN sales_order.is_deleted IS '是否删除(false:否; true:是)';
 COMMENT ON COLUMN sales_order.order_number IS '正式订单号，全表唯一，逻辑删除后不复用';
 COMMENT ON COLUMN sales_order.number_date IS '正式保存时按台北时区取得的编号日期';
-COMMENT ON COLUMN sales_order.daily_sequence IS '同一编号日的流水号，两种币种共用 1～999';
+COMMENT ON COLUMN sales_order.daily_sequence IS '同一编号日两种币种共用的正整数流水，至少展示三位，超过 999 自然扩位';
 COMMENT ON COLUMN sales_order.salesperson_id IS '所属销售员档案 ID（逻辑关联），订单访问范围依据，不使用创建账号代替';
 COMMENT ON COLUMN sales_order.salesperson_name IS '下单时的销售员姓名快照，后续改名不覆盖';
 COMMENT ON COLUMN sales_order.agent_id IS '下单时的所属代理档案 ID（逻辑关联），无代理为空';
@@ -3135,8 +3190,8 @@ COMMENT ON COLUMN sales_order.agent_commission_share_rate IS '下单时冻结的
 COMMENT ON COLUMN sales_order.agent_profit_share_rate IS '下单时冻结的代理利润分配比例，10 表示 10%，无代理为空';
 COMMENT ON COLUMN sales_order.source IS '订单来源：QUOTATION=报价转入，DIRECT=直接创建';
 COMMENT ON COLUMN sales_order.quotation_id IS '报价转入的来源报价 ID（逻辑关联），直接创建为空，一张报价最多生成一张订单';
-COMMENT ON COLUMN sales_order.status IS '订单状态：RECEIVING=收款中，PENDING_COMPLETION=待完结，COMPLETED=已完结；由收款生效及财务完结在同一事务内维护';
-COMMENT ON COLUMN sales_order.customer_name IS '本单客户名称';
+COMMENT ON COLUMN sales_order.status IS '订单状态：RECEIVING=收款中，PENDING_COMPLETION=待完结，COMPLETED=已完结，CANCELLED=已取消';
+COMMENT ON COLUMN sales_order.customer_name IS '本单客户名称，选填';
 COMMENT ON COLUMN sales_order.contact_name IS '本单客户联系人';
 COMMENT ON COLUMN sales_order.contact_phone IS '本单客户联系电话';
 COMMENT ON COLUMN sales_order.shipping_recipient IS '本单收货人，与客户联系人分别保存';
@@ -3149,6 +3204,18 @@ COMMENT ON COLUMN sales_order.total_amount IS '订单总售价；直接建单为
 COMMENT ON COLUMN sales_order.invoice_type IS '开票选择：NONE=不开票，TAX_RATE=按税金点，TAX_AMOUNT=直接税额';
 COMMENT ON COLUMN sales_order.tax_rate IS '按税金点开票时的百分数，5 表示 5%，其他方式为空';
 COMMENT ON COLUMN sales_order.tax_amount IS '订单税金，使用订单币种，不开票时为 0；订单应收由总售价加税金在应用内计算';
+COMMENT ON COLUMN sales_order.version IS '订单版本，状态或订单及商品行备注变更时递增';
+COMMENT ON COLUMN sales_order.salesperson_version IS '建单时销售员档案版本，历史未知时为空';
+COMMENT ON COLUMN sales_order.agent_version IS '建单时有效代理档案版本，无有效代理或历史未知时为空';
+COMMENT ON COLUMN sales_order.quotation_version IS '转单锁定前的来源报价版本，直接建单或历史未知时为空';
+COMMENT ON COLUMN sales_order.create_role_code IS '创建时的当前角色编码，历史记录可能为空';
+COMMENT ON COLUMN sales_order.request_id IS '原始提交的客户端幂等键，同一创建账号在本表内不得重复使用';
+COMMENT ON COLUMN sales_order.request_hash IS '服务端计算的首次提交内容 SHA-256 十六进制摘要，后续修改不覆盖';
+COMMENT ON COLUMN sales_order.status_before_cancel IS '取消前的订单状态，仅收款中或待完结';
+COMMENT ON COLUMN sales_order.cancel_reason IS '取消原因，取消后不可修改';
+COMMENT ON COLUMN sales_order.cancelled_by IS '取消操作人系统用户 ID';
+COMMENT ON COLUMN sales_order.cancel_role_code IS '取消时的当前角色编码';
+COMMENT ON COLUMN sales_order.cancelled_at IS '取消时间，后续备注修改不覆盖';
 
 CREATE TABLE sales_order_item (
     id                bigint NOT NULL PRIMARY KEY,
@@ -3270,7 +3337,11 @@ CREATE TABLE order_payment (
     reviewed_by         bigint,
     reviewed_at         timestamp with time zone,
     reject_reason       varchar(512),
-    previous_payment_id bigint
+    previous_payment_id bigint,
+    version             integer DEFAULT 0 NOT NULL,
+    status_before_void  varchar(16),
+    request_id          uuid,
+    request_hash        varchar(64)
 );
 
 CREATE INDEX idx_order_payment_order_status
@@ -3284,6 +3355,10 @@ CREATE INDEX idx_order_payment_status_created
 CREATE UNIQUE INDEX uk_order_payment_previous
     ON order_payment (previous_payment_id)
     WHERE previous_payment_id IS NOT NULL;
+
+CREATE UNIQUE INDEX uk_order_payment_creator_request
+    ON order_payment (create_user, request_id)
+    WHERE request_id IS NOT NULL;
 
 ALTER TABLE order_payment
     ADD CONSTRAINT ck_order_payment_category CHECK (
@@ -3302,23 +3377,37 @@ ALTER TABLE order_payment
 
 ALTER TABLE order_payment
     ADD CONSTRAINT ck_order_payment_status CHECK (
-        status IN ('PENDING', 'EFFECTIVE', 'REJECTED')
+        (status IN ('PENDING', 'EFFECTIVE', 'REJECTED') AND status_before_void IS NULL)
+        OR (status = 'VOIDED' AND status_before_void IS NOT NULL
+            AND status_before_void IN ('PENDING', 'EFFECTIVE', 'REJECTED'))
     );
 
 ALTER TABLE order_payment
     ADD CONSTRAINT ck_order_payment_review CHECK (
-        (status = 'PENDING' AND source = 'SALESPERSON'
+        (COALESCE(status_before_void, status) = 'PENDING' AND source = 'SALESPERSON'
             AND reviewed_by IS NULL AND reviewed_at IS NULL AND reject_reason IS NULL)
-        OR (status = 'EFFECTIVE' AND reviewed_at IS NOT NULL AND reject_reason IS NULL
+        OR (COALESCE(status_before_void, status) = 'EFFECTIVE' AND reviewed_at IS NOT NULL AND reject_reason IS NULL
             AND ((source = 'FINANCE' AND reviewed_by IS NULL)
                 OR (source = 'SALESPERSON' AND reviewed_by IS NOT NULL)))
-        OR (status = 'REJECTED' AND source = 'SALESPERSON'
+        OR (COALESCE(status_before_void, status) = 'REJECTED' AND source = 'SALESPERSON'
             AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND reject_reason IS NOT NULL)
     );
 
 ALTER TABLE order_payment
     ADD CONSTRAINT ck_order_payment_previous CHECK (
         previous_payment_id IS NULL OR previous_payment_id <> id
+    );
+
+ALTER TABLE order_payment
+    ADD CONSTRAINT ck_order_payment_version CHECK (
+        version >= 0
+    );
+
+ALTER TABLE order_payment
+    ADD CONSTRAINT ck_order_payment_request CHECK (
+        (request_id IS NULL AND request_hash IS NULL)
+        OR (request_id IS NOT NULL AND create_user IS NOT NULL
+            AND request_hash IS NOT NULL AND request_hash ~ '^[0-9a-f]{64}$')
     );
 
 COMMENT ON TABLE order_payment IS '订单逐笔收款，保存录入来源、审核结果及当时的收款账户快照，只有已生效记录计入收齐判断';
@@ -3341,12 +3430,16 @@ COMMENT ON COLUMN order_payment.bank_code IS '收款银行代码快照，可为�
 COMMENT ON COLUMN order_payment.bank_name IS '收款银行名称快照';
 COMMENT ON COLUMN order_payment.branch_name IS '收款分行名称快照，可为空';
 COMMENT ON COLUMN order_payment.source IS '录入来源：SALESPERSON=销售录入，FINANCE=财务直接录入并生效';
-COMMENT ON COLUMN order_payment.status IS '收款状态：PENDING=待审核，EFFECTIVE=已生效，REJECTED=已驳回；待审核及驳回款项不计入收齐判断';
+COMMENT ON COLUMN order_payment.status IS '收款状态：PENDING=待审核，EFFECTIVE=已生效，REJECTED=已驳回，VOIDED=订单取消作废，仅已生效计入收齐判断';
 COMMENT ON COLUMN order_payment.remark IS '收款备注，纯文本';
 COMMENT ON COLUMN order_payment.reviewed_by IS '审核人系统用户 ID，财务直接录入时为空，不伪造人工审核';
 COMMENT ON COLUMN order_payment.reviewed_at IS '审核通过或驳回时间，财务直接录入时为生效时间';
 COMMENT ON COLUMN order_payment.reject_reason IS '驳回原因，仅驳回记录填写';
 COMMENT ON COLUMN order_payment.previous_payment_id IS '被补正的已驳回收款 ID（逻辑关联），补正重新提交为新记录并保留原记录';
+COMMENT ON COLUMN order_payment.version IS '收款版本，修改、审核和作废均递增，审核时核对期望版本';
+COMMENT ON COLUMN order_payment.status_before_void IS '订单取消前的收款状态，作废后保留原审核字段';
+COMMENT ON COLUMN order_payment.request_id IS '原始提交的客户端幂等键，同一创建账号在本表内不得重复使用';
+COMMENT ON COLUMN order_payment.request_hash IS '服务端计算的首次提交内容 SHA-256 十六进制摘要，后续修改不覆盖';
 
 CREATE TABLE order_payment_attachment (
     id            bigint NOT NULL PRIMARY KEY,
@@ -3402,7 +3495,8 @@ CREATE TABLE order_cost (
     purchase_order_id bigint,
     amount            numeric(20,2) NOT NULL,
     occurred_at       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    remark            varchar(1024)
+    remark            varchar(1024),
+    create_role_code  varchar(32)
 );
 
 CREATE INDEX idx_order_cost_order
@@ -3440,6 +3534,7 @@ COMMENT ON COLUMN order_cost.purchase_order_id IS '采购成本来源采购单 I
 COMMENT ON COLUMN order_cost.amount IS '成本金额，固定 CNY，大于 0，最多两位小数';
 COMMENT ON COLUMN order_cost.occurred_at IS '成本发生时间';
 COMMENT ON COLUMN order_cost.remark IS '成本备注，纯文本';
+COMMENT ON COLUMN order_cost.create_role_code IS '创建时的当前角色编码，历史记录可能为空';
 
 CREATE TABLE order_completion (
     id                    bigint NOT NULL PRIMARY KEY,
@@ -3456,7 +3551,9 @@ CREATE TABLE order_completion (
     purchase_cost_amount  numeric(20,2) NOT NULL,
     other_cost_amount     numeric(20,2) NOT NULL,
     total_cost_amount     numeric(20,2) NOT NULL,
-    profit_amount         numeric(20,2) NOT NULL
+    profit_amount         numeric(20,2) NOT NULL,
+    create_role_code      varchar(32),
+    preview_version       varchar(32)
 );
 
 CREATE UNIQUE INDEX uk_order_completion_order
@@ -3496,3 +3593,495 @@ COMMENT ON COLUMN order_completion.purchase_cost_amount IS '完结确认时的�
 COMMENT ON COLUMN order_completion.other_cost_amount IS '完结确认时的非采购来源成本合计';
 COMMENT ON COLUMN order_completion.total_cost_amount IS '完结确认时的全部订单成本，等于采购成本与其他成本之和';
 COMMENT ON COLUMN order_completion.profit_amount IS '订单利润，等于不含税 CNY 结算金额减去全部订单成本，允许为负';
+COMMENT ON COLUMN order_completion.create_role_code IS '创建时的当前角色编码，历史记录可能为空';
+COMMENT ON COLUMN order_completion.preview_version IS '完结时复核的收款和成本版本摘要，历史未知时为空';
+
+CREATE TABLE sales_order_change (
+    id                 bigint NOT NULL PRIMARY KEY,
+    gmt_create         timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user        bigint,
+    update_user        bigint,
+    is_deleted         boolean DEFAULT false NOT NULL,
+    order_id           bigint NOT NULL,
+    target_type        varchar(32) NOT NULL,
+    target_id          bigint NOT NULL,
+    target_version     integer NOT NULL,
+    action             varchar(32) NOT NULL,
+    operator_role_code varchar(32) NOT NULL,
+    before_data        jsonb,
+    after_data         jsonb NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_sales_order_change_target_version
+    ON sales_order_change (target_type, target_id, target_version);
+
+CREATE INDEX idx_sales_order_change_order_created
+    ON sales_order_change (order_id, gmt_create DESC, id DESC);
+
+ALTER TABLE sales_order_change
+    ADD CONSTRAINT ck_sales_order_change_operator CHECK (
+        create_user IS NOT NULL AND operator_role_code ~ '[^[:space:]]'
+    );
+
+ALTER TABLE sales_order_change
+    ADD CONSTRAINT ck_sales_order_change_action CHECK (
+        (target_type = 'ORDER' AND target_id = order_id AND action IN ('UPDATE_REMARK', 'CANCEL'))
+        OR (target_type = 'ORDER_ITEM' AND action = 'UPDATE_REMARK')
+        OR (target_type = 'PAYMENT' AND action IN ('CREATE', 'UPDATE', 'APPROVE', 'REJECT', 'VOID'))
+    );
+
+ALTER TABLE sales_order_change
+    ADD CONSTRAINT ck_sales_order_change_snapshot CHECK (
+        jsonb_typeof(after_data) = 'object'
+        AND (
+            (action = 'CREATE' AND target_version = 0 AND before_data IS NULL)
+            OR (action <> 'CREATE' AND target_version > 0
+                AND before_data IS NOT NULL AND jsonb_typeof(before_data) = 'object')
+        )
+    );
+
+ALTER TABLE sales_order_change
+    ADD CONSTRAINT ck_sales_order_change_remark CHECK (
+        action <> 'UPDATE_REMARK'
+        OR (before_data = jsonb_build_object('remark', before_data ->> 'remark')
+            AND after_data = jsonb_build_object('remark', after_data ->> 'remark')
+            AND COALESCE(char_length(before_data ->> 'remark'), 0) <= 1024
+            AND COALESCE(char_length(after_data ->> 'remark'), 0) <= 1024
+            AND before_data <> after_data)
+    );
+
+COMMENT ON TABLE sales_order_change IS '销售订单、商品行及客户收款变更记录，只追加';
+
+COMMENT ON COLUMN sales_order_change.id IS '主键';
+COMMENT ON COLUMN sales_order_change.gmt_create IS '创建时间';
+COMMENT ON COLUMN sales_order_change.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_order_change.create_user IS '创建者';
+COMMENT ON COLUMN sales_order_change.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_change.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_change.order_id IS '所属订单 ID（逻辑关联 sales_order）';
+COMMENT ON COLUMN sales_order_change.target_type IS '变更对象：ORDER=订单，ORDER_ITEM=商品行，PAYMENT=客户收款';
+COMMENT ON COLUMN sales_order_change.target_id IS '对应订单、商品行或收款记录的主键';
+COMMENT ON COLUMN sales_order_change.target_version IS '变更后版本，订单和商品行使用订单版本，收款使用收款版本';
+COMMENT ON COLUMN sales_order_change.action IS '操作：UPDATE_REMARK=修改备注，CANCEL=取消订单，CREATE=登记收款或补正，UPDATE=修改收款，APPROVE=通过，REJECT=驳回，VOID=作废收款';
+COMMENT ON COLUMN sales_order_change.operator_role_code IS '操作时的当前角色编码';
+COMMENT ON COLUMN sales_order_change.before_data IS '操作前业务快照，新增收款时为空';
+COMMENT ON COLUMN sales_order_change.after_data IS '操作后业务快照，按对象和操作类型分别授权读取';
+
+-- F1 公司资金（6 张）
+CREATE TABLE company_account (
+    id           bigint NOT NULL PRIMARY KEY,
+    gmt_create   timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user  bigint,
+    update_user  bigint,
+    is_deleted   boolean DEFAULT false NOT NULL,
+    title        varchar(128) NOT NULL,
+    account_no   varchar(64) NOT NULL,
+    account_name varchar(128) NOT NULL,
+    bank_code    varchar(32),
+    bank_name    varchar(128) NOT NULL,
+    branch_name  varchar(128),
+    currency     varchar(4) DEFAULT 'CNY' NOT NULL,
+    purpose      varchar(16) NOT NULL,
+    status       varchar(16) DEFAULT 'ENABLED' NOT NULL,
+    remark       varchar(1024),
+    version      integer DEFAULT 0 NOT NULL
+);
+
+CREATE INDEX idx_company_account_modified
+    ON company_account (gmt_modified DESC, id DESC)
+    WHERE is_deleted = false;
+
+ALTER TABLE company_account
+    ADD CONSTRAINT ck_company_account_details CHECK (
+        btrim(title) <> '' AND btrim(account_no) <> ''
+        AND btrim(account_name) <> '' AND btrim(bank_name) <> ''
+    );
+
+ALTER TABLE company_account
+    ADD CONSTRAINT ck_company_account_currency CHECK (currency = 'CNY');
+
+ALTER TABLE company_account
+    ADD CONSTRAINT ck_company_account_purpose CHECK (purpose IN ('RECEIPT', 'PAYMENT', 'BOTH'));
+
+ALTER TABLE company_account
+    ADD CONSTRAINT ck_company_account_status CHECK (status IN ('ENABLED', 'DISABLED'));
+
+ALTER TABLE company_account
+    ADD CONSTRAINT ck_company_account_version CHECK (version >= 0);
+
+COMMENT ON TABLE company_account IS '公司内部人民币资金账户，独立于服务商收款账户 payment_account';
+
+COMMENT ON COLUMN company_account.id IS '主键';
+COMMENT ON COLUMN company_account.gmt_create IS '创建时间';
+COMMENT ON COLUMN company_account.gmt_modified IS '更新时间';
+COMMENT ON COLUMN company_account.create_user IS '创建者';
+COMMENT ON COLUMN company_account.update_user IS '更新者';
+COMMENT ON COLUMN company_account.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN company_account.title IS '账户名称';
+COMMENT ON COLUMN company_account.account_no IS '公司银行账号，保留前导零';
+COMMENT ON COLUMN company_account.account_name IS '开户户名';
+COMMENT ON COLUMN company_account.bank_code IS '银行代码，保留前导零';
+COMMENT ON COLUMN company_account.bank_name IS '开户银行';
+COMMENT ON COLUMN company_account.branch_name IS '开户分行';
+COMMENT ON COLUMN company_account.currency IS '币种，固定 CNY';
+COMMENT ON COLUMN company_account.purpose IS '用途：RECEIPT=仅收款，PAYMENT=仅付款，BOTH=收支两用';
+COMMENT ON COLUMN company_account.status IS '状态：ENABLED=启用，DISABLED=停用，启账另查 company_account_opening';
+COMMENT ON COLUMN company_account.remark IS '账户说明';
+COMMENT ON COLUMN company_account.version IS '账户资料乐观锁版本';
+
+CREATE TABLE company_account_change (
+    id                 bigint NOT NULL PRIMARY KEY,
+    gmt_create         timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user        bigint,
+    update_user        bigint,
+    is_deleted         boolean DEFAULT false NOT NULL,
+    account_id         bigint NOT NULL,
+    account_version    integer NOT NULL,
+    operator_role_code varchar(32) NOT NULL,
+    after_data         jsonb NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_company_account_change_version
+    ON company_account_change (account_id, account_version);
+
+ALTER TABLE company_account_change
+    ADD CONSTRAINT ck_company_account_change_snapshot CHECK (
+        account_version >= 0 AND jsonb_typeof(after_data) = 'object' AND after_data <> '{}'
+        AND create_user IS NOT NULL AND btrim(operator_role_code) <> ''
+        AND is_deleted = false
+    );
+
+COMMENT ON TABLE company_account_change IS '公司账户各版完整资料快照，创建时写第零版，编辑及启停时追加';
+
+COMMENT ON COLUMN company_account_change.id IS '主键';
+COMMENT ON COLUMN company_account_change.gmt_create IS '创建时间';
+COMMENT ON COLUMN company_account_change.gmt_modified IS '更新时间';
+COMMENT ON COLUMN company_account_change.create_user IS '创建者';
+COMMENT ON COLUMN company_account_change.update_user IS '更新者';
+COMMENT ON COLUMN company_account_change.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN company_account_change.account_id IS '公司账户 ID';
+COMMENT ON COLUMN company_account_change.account_version IS '变更后的账户资料版本，前一版为变更前快照';
+COMMENT ON COLUMN company_account_change.operator_role_code IS '操作时的当前角色编码';
+COMMENT ON COLUMN company_account_change.after_data IS '账户名称、账号、户名、银行、分行、币种、用途、启停及说明快照';
+
+CREATE TABLE company_account_opening (
+    id                 bigint NOT NULL PRIMARY KEY,
+    gmt_create         timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user        bigint,
+    update_user        bigint,
+    is_deleted         boolean DEFAULT false NOT NULL,
+    account_id         bigint NOT NULL,
+    account_version    integer NOT NULL,
+    cutoff_at          timestamp with time zone NOT NULL,
+    opening_balance    numeric(20,2) NOT NULL,
+    operator_role_code varchar(32) NOT NULL,
+    remark             varchar(1024)
+);
+
+CREATE UNIQUE INDEX uk_company_account_opening_account
+    ON company_account_opening (account_id);
+
+ALTER TABLE company_account_opening
+    ADD CONSTRAINT ck_company_account_opening_balance CHECK (
+        opening_balance >= 0 AND opening_balance <> 'NaN'
+    );
+
+ALTER TABLE company_account_opening
+    ADD CONSTRAINT ck_company_account_opening_confirmation CHECK (
+        account_version >= 0 AND cutoff_at <= gmt_create
+        AND create_user IS NOT NULL AND btrim(operator_role_code) <> ''
+        AND is_deleted = false
+    );
+
+COMMENT ON TABLE company_account_opening IS '每个公司账户仅一次确认期初，未确认时无记录，后续差额单独记账';
+
+COMMENT ON COLUMN company_account_opening.id IS '主键';
+COMMENT ON COLUMN company_account_opening.gmt_create IS '创建时间';
+COMMENT ON COLUMN company_account_opening.gmt_modified IS '更新时间';
+COMMENT ON COLUMN company_account_opening.create_user IS '创建者';
+COMMENT ON COLUMN company_account_opening.update_user IS '更新者';
+COMMENT ON COLUMN company_account_opening.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN company_account_opening.account_id IS '公司账户 ID，全表唯一';
+COMMENT ON COLUMN company_account_opening.account_version IS '确认时的账户资料版本，关联 company_account_change';
+COMMENT ON COLUMN company_account_opening.cutoff_at IS '启账截止时点，含该时点已核定的实际收支';
+COMMENT ON COLUMN company_account_opening.opening_balance IS '截止时点核定的 CNY 期初余额，允许为零，不计经营收入';
+COMMENT ON COLUMN company_account_opening.operator_role_code IS '确认启账时的当前角色编码';
+COMMENT ON COLUMN company_account_opening.remark IS '期初核定依据及说明';
+
+CREATE TABLE fund_transaction (
+    id                      bigint NOT NULL PRIMARY KEY,
+    gmt_create              timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified            timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user             bigint,
+    update_user             bigint,
+    is_deleted              boolean DEFAULT false NOT NULL,
+    transaction_type        varchar(32) NOT NULL,
+    source_id               bigint NOT NULL,
+    source_number           varchar(64) NOT NULL,
+    source_detail_id        bigint,
+    order_id                bigint,
+    counterparty            varchar(128),
+    original_transaction_id bigint,
+    status                  varchar(16) NOT NULL,
+    account_id              bigint,
+    account_version         integer,
+    amount                  numeric(20,2),
+    occurred_at             timestamp with time zone,
+    posted_at               timestamp with time zone,
+    ledger_number           varchar(64),
+    account_sequence        bigint,
+    balance_before          numeric(20,2),
+    balance_after           numeric(20,2),
+    create_role_code        varchar(32) NOT NULL,
+    confirmed_by            bigint,
+    confirm_role_code       varchar(32),
+    confirmed_at            timestamp with time zone,
+    reason                  varchar(1024),
+    remark                  varchar(1024),
+    request_id              uuid,
+    request_hash            varchar(64),
+    version                 integer DEFAULT 0 NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_fund_transaction_source
+    ON fund_transaction (transaction_type, source_id);
+
+CREATE UNIQUE INDEX uk_fund_transaction_settlement_order
+    ON fund_transaction (order_id)
+    WHERE transaction_type = 'ORDER_SETTLEMENT';
+
+CREATE UNIQUE INDEX uk_fund_transaction_request
+    ON fund_transaction (create_user, request_id)
+    WHERE request_id IS NOT NULL;
+
+CREATE UNIQUE INDEX uk_fund_transaction_ledger_number
+    ON fund_transaction (ledger_number)
+    WHERE status = 'POSTED';
+
+CREATE UNIQUE INDEX uk_fund_transaction_account_sequence
+    ON fund_transaction (account_id, account_sequence)
+    WHERE status = 'POSTED';
+
+CREATE UNIQUE INDEX uk_fund_transaction_correction
+    ON fund_transaction (original_transaction_id, transaction_type)
+    WHERE transaction_type IN ('REVERSAL', 'REPLACEMENT');
+
+CREATE INDEX idx_fund_transaction_refund
+    ON fund_transaction (original_transaction_id, id)
+    WHERE transaction_type = 'REFUND';
+
+CREATE INDEX idx_fund_transaction_account_occurred
+    ON fund_transaction (account_id, occurred_at DESC, id DESC)
+    WHERE status = 'POSTED';
+
+CREATE INDEX idx_fund_transaction_posted
+    ON fund_transaction (posted_at DESC, id DESC)
+    WHERE status = 'POSTED';
+
+CREATE INDEX idx_fund_transaction_source_number
+    ON fund_transaction (source_number, id DESC);
+
+CREATE INDEX idx_fund_transaction_order
+    ON fund_transaction (order_id, id DESC)
+    WHERE order_id IS NOT NULL;
+
+CREATE INDEX idx_fund_transaction_pending
+    ON fund_transaction (status, gmt_create, id)
+    WHERE status IN ('PENDING', 'UNKNOWN');
+
+ALTER TABLE fund_transaction
+    ADD CONSTRAINT ck_fund_transaction_source CHECK (
+        btrim(source_number) <> ''
+        AND (transaction_type <> 'ORDER_SETTLEMENT' OR order_id IS NOT NULL)
+        AND version >= 0 AND is_deleted = false
+    );
+
+ALTER TABLE fund_transaction
+    ADD CONSTRAINT ck_fund_transaction_type CHECK (
+        (transaction_type = 'ORDER_SETTLEMENT' AND (amount IS NULL OR amount >= 0))
+        OR (transaction_type IN ('PAYMENT', 'PAYROLL', 'COMMISSION') AND (amount IS NULL OR amount < 0))
+        OR (transaction_type IN ('REFUND', 'OPENING_ADJUSTMENT') AND amount <> 0)
+        OR transaction_type IN ('REVERSAL', 'REPLACEMENT')
+    );
+
+ALTER TABLE fund_transaction
+    ADD CONSTRAINT ck_fund_transaction_original CHECK (
+        (transaction_type IN ('REFUND', 'REVERSAL', 'REPLACEMENT')
+            AND original_transaction_id IS NOT NULL AND original_transaction_id <> id)
+        OR (transaction_type NOT IN ('REFUND', 'REVERSAL', 'REPLACEMENT')
+            AND original_transaction_id IS NULL)
+    );
+
+ALTER TABLE fund_transaction
+    ADD CONSTRAINT ck_fund_transaction_status CHECK (
+        status = 'POSTED'
+        OR (status IN ('PENDING', 'INCLUDED')
+            AND transaction_type IN ('ORDER_SETTLEMENT', 'PAYMENT', 'PAYROLL', 'COMMISSION'))
+        OR (status IN ('UNKNOWN', 'FAILED')
+            AND transaction_type IN ('PAYMENT', 'PAYROLL', 'COMMISSION', 'REFUND'))
+    );
+
+ALTER TABLE fund_transaction
+    ADD CONSTRAINT ck_fund_transaction_details CHECK (
+        (account_id IS NULL) = (account_version IS NULL)
+        AND (account_version IS NULL OR account_version >= 0)
+        AND (amount IS NULL OR amount <> 'NaN')
+        AND (status = 'PENDING'
+            OR (account_id IS NOT NULL AND amount IS NOT NULL AND occurred_at IS NOT NULL))
+    );
+
+ALTER TABLE fund_transaction
+    ADD CONSTRAINT ck_fund_transaction_posting CHECK (
+        (status = 'POSTED'
+            AND posted_at IS NOT NULL AND posted_at >= occurred_at
+            AND ledger_number IS NOT NULL AND btrim(ledger_number) <> ''
+            AND account_sequence IS NOT NULL AND account_sequence > 0
+            AND balance_before IS NOT NULL AND balance_before >= 0 AND balance_before <> 'NaN'
+            AND balance_after IS NOT NULL AND balance_after >= 0
+            AND balance_after = balance_before + amount)
+        OR (status <> 'POSTED'
+            AND posted_at IS NULL AND ledger_number IS NULL AND account_sequence IS NULL
+            AND balance_before IS NULL AND balance_after IS NULL)
+    );
+
+ALTER TABLE fund_transaction
+    ADD CONSTRAINT ck_fund_transaction_operator CHECK (
+        btrim(create_role_code) <> '' AND (create_user IS NOT NULL OR create_role_code = 'SYSTEM')
+        AND ((status IN ('PENDING', 'UNKNOWN')
+                AND confirmed_at IS NULL AND confirmed_by IS NULL AND confirm_role_code IS NULL)
+            OR (status IN ('INCLUDED', 'POSTED', 'FAILED')
+                AND confirmed_at IS NOT NULL AND confirm_role_code IS NOT NULL
+                AND btrim(confirm_role_code) <> ''
+                AND (confirmed_by IS NOT NULL OR confirm_role_code = 'SYSTEM')))
+    );
+
+ALTER TABLE fund_transaction
+    ADD CONSTRAINT ck_fund_transaction_reason CHECK (
+        (status = 'POSTED' AND transaction_type IN ('ORDER_SETTLEMENT', 'PAYMENT', 'PAYROLL', 'COMMISSION'))
+        OR (reason IS NOT NULL AND btrim(reason) <> '')
+    );
+
+ALTER TABLE fund_transaction
+    ADD CONSTRAINT ck_fund_transaction_request CHECK (
+        (request_id IS NULL AND request_hash IS NULL)
+        OR (request_id IS NOT NULL AND create_user IS NOT NULL
+            AND request_hash IS NOT NULL AND request_hash ~ '^[0-9a-f]{64}$')
+    );
+
+COMMENT ON TABLE fund_transaction IS '公司 CNY 资金来源及处理结果，仅 POSTED 为资金流水，已入账记录只追加更正';
+
+COMMENT ON COLUMN fund_transaction.id IS '主键';
+COMMENT ON COLUMN fund_transaction.gmt_create IS '创建时间';
+COMMENT ON COLUMN fund_transaction.gmt_modified IS '更新时间';
+COMMENT ON COLUMN fund_transaction.create_user IS '创建者';
+COMMENT ON COLUMN fund_transaction.update_user IS '更新者';
+COMMENT ON COLUMN fund_transaction.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN fund_transaction.transaction_type IS '资金类型：ORDER_SETTLEMENT=订单结算，PAYMENT=付款执行，PAYROLL=工资发放，COMMISSION=代理发放，REFUND=真实退款或退回，OPENING_ADJUSTMENT=期初调整，REVERSAL=冲正，REPLACEMENT=更正重记';
+COMMENT ON COLUMN fund_transaction.source_id IS '类型内唯一的来源 ID，订单用完结 ID，支出用实际执行 ID，退款、调整及更正用各自业务事件 ID';
+COMMENT ON COLUMN fund_transaction.source_number IS '原业务单号快照，期初调整使用启账记录编号';
+COMMENT ON COLUMN fund_transaction.source_detail_id IS '来源单据明细 ID，可为空';
+COMMENT ON COLUMN fund_transaction.order_id IS '关联销售订单 ID，独立付款等无订单来源为空';
+COMMENT ON COLUMN fund_transaction.counterparty IS '往来对象名称快照';
+COMMENT ON COLUMN fund_transaction.original_transaction_id IS '真实退款、冲正及更正重记关联的原资金记录 ID';
+COMMENT ON COLUMN fund_transaction.status IS 'PENDING=历史待核对，INCLUDED=已含期初，UNKNOWN=银行结果待核对，FAILED=确认未发生，POSTED=已入账';
+COMMENT ON COLUMN fund_transaction.account_id IS '公司账户 ID，历史待核对时可能未知';
+COMMENT ON COLUMN fund_transaction.account_version IS '当时的账户资料版本，与账户 ID 共同定位 company_account_change';
+COMMENT ON COLUMN fund_transaction.amount IS 'CNY 有符号金额，流入为正、流出为负，零结算保留，未知历史金额留空';
+COMMENT ON COLUMN fund_transaction.occurred_at IS '实际收支发生时间，冲正沿用原发生时间，期初调整使用启账截止时点';
+COMMENT ON COLUMN fund_transaction.posted_at IS '系统实际入账时间，补记时仍保留原发生时间';
+COMMENT ON COLUMN fund_transaction.ledger_number IS '全局唯一的资金流水编号，仅入账成功时分配';
+COMMENT ON COLUMN fund_transaction.account_sequence IS '账户内入账顺序，锁定账户后递增，第一笔为 1';
+COMMENT ON COLUMN fund_transaction.balance_before IS '入账前账面余额，首笔取核定期初';
+COMMENT ON COLUMN fund_transaction.balance_after IS '入账后账面余额，账户最后一笔为当前余额';
+COMMENT ON COLUMN fund_transaction.create_role_code IS '登记时的当前角色编码，自动任务为 SYSTEM';
+COMMENT ON COLUMN fund_transaction.confirmed_by IS '确认结果的系统用户 ID，自动任务可为空';
+COMMENT ON COLUMN fund_transaction.confirm_role_code IS '确认时的当前角色编码，自动任务为 SYSTEM';
+COMMENT ON COLUMN fund_transaction.confirmed_at IS '确认已含期初、已入账或未扣款的时间';
+COMMENT ON COLUMN fund_transaction.reason IS '历史归属依据、待核对或失败原因、期初调整、退款或更正原因';
+COMMENT ON COLUMN fund_transaction.remark IS '登记说明或银行回单信息';
+COMMENT ON COLUMN fund_transaction.request_id IS '人工提交幂等键，重试沿用原值';
+COMMENT ON COLUMN fund_transaction.request_hash IS '规范化请求内容的 SHA-256 十六进制摘要';
+COMMENT ON COLUMN fund_transaction.version IS '处理待核对记录时的乐观锁版本';
+
+CREATE TABLE fund_transaction_attachment (
+    id             bigint NOT NULL PRIMARY KEY,
+    gmt_create     timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified   timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user    bigint,
+    update_user    bigint,
+    is_deleted     boolean DEFAULT false NOT NULL,
+    transaction_id bigint NOT NULL,
+    attachment_id  bigint NOT NULL,
+    sort_order     integer DEFAULT 0 NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_fund_transaction_attachment_file
+    ON fund_transaction_attachment (transaction_id, attachment_id)
+    WHERE is_deleted = false;
+
+CREATE INDEX idx_fund_transaction_attachment_file
+    ON fund_transaction_attachment (attachment_id);
+
+ALTER TABLE fund_transaction_attachment
+    ADD CONSTRAINT ck_fund_transaction_attachment_sort_order CHECK (sort_order >= 0);
+
+COMMENT ON TABLE fund_transaction_attachment IS '公司资金记录的结算凭证、回单及核对依据';
+
+COMMENT ON COLUMN fund_transaction_attachment.id IS '主键';
+COMMENT ON COLUMN fund_transaction_attachment.gmt_create IS '创建时间';
+COMMENT ON COLUMN fund_transaction_attachment.gmt_modified IS '更新时间';
+COMMENT ON COLUMN fund_transaction_attachment.create_user IS '创建者';
+COMMENT ON COLUMN fund_transaction_attachment.update_user IS '更新者';
+COMMENT ON COLUMN fund_transaction_attachment.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN fund_transaction_attachment.transaction_id IS '资金记录 ID，关联 fund_transaction';
+COMMENT ON COLUMN fund_transaction_attachment.attachment_id IS '凭证附件 ID，关联 attachment';
+COMMENT ON COLUMN fund_transaction_attachment.sort_order IS '展示顺序，同值按主键排序';
+
+CREATE TABLE company_account_reconciliation (
+    id                 bigint NOT NULL PRIMARY KEY,
+    gmt_create         timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user        bigint,
+    update_user        bigint,
+    is_deleted         boolean DEFAULT false NOT NULL,
+    account_id         bigint NOT NULL,
+    account_version    integer NOT NULL,
+    checked_at         timestamp with time zone NOT NULL,
+    account_sequence   bigint NOT NULL,
+    book_balance       numeric(20,2) NOT NULL,
+    bank_balance       numeric(20,2) NOT NULL,
+    operator_role_code varchar(32) NOT NULL,
+    remark             varchar(1024) NOT NULL
+);
+
+CREATE INDEX idx_company_account_reconciliation_time
+    ON company_account_reconciliation (account_id, checked_at DESC, id DESC);
+
+ALTER TABLE company_account_reconciliation
+    ADD CONSTRAINT ck_company_account_reconciliation_snapshot CHECK (
+        account_version >= 0 AND account_sequence >= 0
+        AND book_balance <> 'NaN' AND bank_balance >= 0 AND bank_balance <> 'NaN'
+        AND create_user IS NOT NULL AND btrim(operator_role_code) <> ''
+        AND btrim(remark) <> '' AND is_deleted = false
+    );
+
+COMMENT ON TABLE company_account_reconciliation IS '公司账户时点余额核对记录，差额为银行余额减账面余额，核对不改账';
+
+COMMENT ON COLUMN company_account_reconciliation.id IS '主键';
+COMMENT ON COLUMN company_account_reconciliation.gmt_create IS '创建时间';
+COMMENT ON COLUMN company_account_reconciliation.gmt_modified IS '更新时间';
+COMMENT ON COLUMN company_account_reconciliation.create_user IS '创建者';
+COMMENT ON COLUMN company_account_reconciliation.update_user IS '更新者';
+COMMENT ON COLUMN company_account_reconciliation.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN company_account_reconciliation.account_id IS '公司账户 ID';
+COMMENT ON COLUMN company_account_reconciliation.account_version IS '核对时的账户资料版本';
+COMMENT ON COLUMN company_account_reconciliation.checked_at IS '银行余额对应的核对时点，按实际发生时间计算同期账面余额';
+COMMENT ON COLUMN company_account_reconciliation.account_sequence IS '核对时已入账的最大账户序号，无流水时为 0，用于排除事后补记';
+COMMENT ON COLUMN company_account_reconciliation.book_balance IS '核对时点的 CNY 账面余额快照';
+COMMENT ON COLUMN company_account_reconciliation.bank_balance IS '核对时点的 CNY 银行余额快照';
+COMMENT ON COLUMN company_account_reconciliation.operator_role_code IS '核对时的当前角色编码';
+COMMENT ON COLUMN company_account_reconciliation.remark IS '差异原因及处理说明';

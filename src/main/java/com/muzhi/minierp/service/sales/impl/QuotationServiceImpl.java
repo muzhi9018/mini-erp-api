@@ -118,7 +118,7 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
         header.setNumberDate(numberDate);
         header.setDailySequence(sequence);
         header.setOrderGenerated(false);
-        header.setVersion(0L);
+        header.setVersion(0);
         super.baseMapper.insert(header);
         for (QuotationItemVO item : header.getItems()) {
             item.setId(IdWorker.getId());
@@ -206,10 +206,8 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
     public QuotationVO update(QuotationVO form) {
         Quotation source = this.editable(form, true);
         QuotationVO header = this.calculate(form, source, true, true);
-        header.setVersion(Math.incrementExact(source.getVersion()));
         LambdaUpdateWrapper<Quotation> update = Wrappers.lambdaUpdate();
         update.eq(Quotation::getId, source.getId());
-        update.set(Quotation::getVersion, header.getVersion());
         update.set(Quotation::getTitle, header.getTitle());
         update.set(Quotation::getQuotedAt, header.getQuotedAt());
         update.set(Quotation::getCustomerName, header.getCustomerName());
@@ -223,8 +221,11 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
         update.set(Quotation::getDiscountedAmount, header.getDiscountedAmount());
         update.set(Quotation::getTotalAmount, header.getTotalAmount());
         Quotation audit = new Quotation();
-        super.baseMapper.update(audit, update);
+        audit.setVersion(source.getVersion());
+        int updated = super.baseMapper.update(audit, update);
+        Assert.isTrue(updated != 1, "quotation.version-conflict", "报价已更新，请重新读取后确认");
 
+        header.setVersion(audit.getVersion());
         this.replaceItems(header.getId(), header.getItems());
         return this.detail(header);
     }
@@ -233,13 +234,13 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void delete(QuotationVO reference) {
         Quotation source = this.editable(reference, true);
-        Long nextVersion = Math.incrementExact(source.getVersion());
         LambdaUpdateWrapper<Quotation> update = Wrappers.lambdaUpdate();
         update.eq(Quotation::getId, source.getId());
-        update.set(Quotation::getVersion, nextVersion);
         update.set(Quotation::getIsDeleted, true);
         Quotation audit = new Quotation();
-        super.baseMapper.update(audit, update);
+        audit.setVersion(source.getVersion());
+        int updated = super.baseMapper.update(audit, update);
+        Assert.isTrue(updated != 1, "quotation.version-conflict", "报价已更新，请重新读取后确认");
     }
 
     @Override
@@ -309,7 +310,7 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
         return quotation;
     }
 
-    private void checkVersion(Quotation source, Long version) {
+    private void checkVersion(Quotation source, Integer version) {
         boolean conflict = !Objects.equals(source.getVersion(), version);
         Assert.isTrue(conflict, "quotation.version-conflict", "报价已更新，请重新读取后确认");
     }

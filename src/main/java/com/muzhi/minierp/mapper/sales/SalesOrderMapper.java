@@ -5,6 +5,7 @@ import com.muzhi.minierp.entity.sales.SalesOrder;
 import org.apache.ibatis.annotations.Param;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 /**
  * <p>
@@ -35,4 +36,9 @@ public interface SalesOrderMapper extends BaseMapper<SalesOrder> {
      * 在持有订单行锁时读取成本和收款版本，识别预览后的财务数据变化。
      */
     String selectFinanceVersion(@Param("orderId") Long orderId);
+
+    /**
+     * 按账号和请求键串行处理首次提交与并发重试。
+     */
+    int lockRequest(@Param("userId") Long userId, @Param("requestId") UUID requestId);
 }

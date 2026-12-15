@@ -30,11 +30,6 @@ public class SalesOrderVO extends SalesOrder {
     private List<SalesOrderItemVO> items;
 
     /**
-     * 报价转单时确认的报价版本，仅报价转单使用
-     */
-    private Long quotationVersion;
-
-    /**
      * 列表创建起始日期，包含边界
      */
     private LocalDate createdFrom;
@@ -68,4 +63,19 @@ public class SalesOrderVO extends SalesOrder {
      * 同币种待审核收款合计，读取时计算
      */
     private BigDecimal pendingPaymentAmount;
+
+    /**
+     * 取消前已确认收款，不计入当前生效合计。
+     */
+    private BigDecimal confirmedBeforeCancel;
+
+    /**
+     * 来源报价整单优惠比例。
+     */
+    private BigDecimal quotationDiscountRate;
+
+    /**
+     * 来源报价整单优惠后金额。
+     */
+    private BigDecimal quotationDiscountedAmount;
 }

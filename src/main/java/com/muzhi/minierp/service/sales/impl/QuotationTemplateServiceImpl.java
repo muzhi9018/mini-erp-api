@@ -102,7 +102,7 @@ public class QuotationTemplateServiceImpl extends ServiceImpl<QuotationTemplateM
         template.setId(id);
         template.setOwnerUserId(this.currentUserId());
         template.setScope(scope.getCode());
-        template.setVersion(0L);
+        template.setVersion(0);
         template.setName(form.getName().strip());
         template.setTitle(form.getTitle().strip());
         template.setDiscountRate(form.getDiscountRate());
@@ -122,16 +122,16 @@ public class QuotationTemplateServiceImpl extends ServiceImpl<QuotationTemplateM
         List<QuotationTemplateItem> items = this.formItems(template.getId(), form.getItems());
         List<QuotationTemplateItemVO> details = this.inspectForWrite(items);
 
-        Long nextVersion = Math.incrementExact(template.getVersion());
         LambdaUpdateWrapper<QuotationTemplate> update = Wrappers.lambdaUpdate();
         update.eq(QuotationTemplate::getId, template.getId());
         update.set(QuotationTemplate::getName, form.getName().strip());
         update.set(QuotationTemplate::getTitle, form.getTitle().strip());
         update.set(QuotationTemplate::getDiscountRate, form.getDiscountRate());
         update.set(QuotationTemplate::getRemark, form.getRemark());
-        update.set(QuotationTemplate::getVersion, nextVersion);
         QuotationTemplate audit = new QuotationTemplate();
-        super.baseMapper.update(audit, update);
+        audit.setVersion(template.getVersion());
+        int updated = super.baseMapper.update(audit, update);
+        Assert.isTrue(updated != 1, "quotation.template.version-conflict", "报价模板已更新，请重新读取后确认");
         this.replaceItems(template.getId(), items);
 
         QuotationTemplate saved = this.find(scope, template.getId(), false);
@@ -149,13 +149,13 @@ public class QuotationTemplateServiceImpl extends ServiceImpl<QuotationTemplateM
         Assert.isNull(template, "quotation.template.not-found", "报价模板不存在或已删除");
         this.checkVersion(template, reference.getVersion());
 
-        Long nextVersion = Math.incrementExact(template.getVersion());
         LambdaUpdateWrapper<QuotationTemplate> remove = Wrappers.lambdaUpdate();
         remove.eq(QuotationTemplate::getId, template.getId());
-        remove.set(QuotationTemplate::getVersion, nextVersion);
         remove.set(QuotationTemplate::getIsDeleted, true);
         QuotationTemplate audit = new QuotationTemplate();
-        super.baseMapper.update(audit, remove);
+        audit.setVersion(template.getVersion());
+        int updated = super.baseMapper.update(audit, remove);
+        Assert.isTrue(updated != 1, "quotation.template.version-conflict", "报价模板已更新，请重新读取后确认");
         this.deleteItems(template.getId());
     }
 
@@ -201,7 +201,7 @@ public class QuotationTemplateServiceImpl extends ServiceImpl<QuotationTemplateM
         return template;
     }
 
-    private void checkVersion(QuotationTemplate template, Long expectedVersion) {
+    private void checkVersion(QuotationTemplate template, Integer expectedVersion) {
         boolean conflict = !Objects.equals(template.getVersion(), expectedVersion);
         Assert.isTrue(conflict, "quotation.template.version-conflict", "报价模板已更新，请重新读取后确认");
     }

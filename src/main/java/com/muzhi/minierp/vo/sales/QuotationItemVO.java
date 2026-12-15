@@ -39,12 +39,12 @@ public class QuotationItemVO extends QuotationItem {
     /**
      * 新选商品确认的商品版本
      */
-    private Long productVersion;
+    private Integer productVersion;
 
     /**
      * 新选商品确认的 SKU 行版本
      */
-    private Long skuVersion;
+    private Integer skuVersion;
 
     /**
      * SKU 货号

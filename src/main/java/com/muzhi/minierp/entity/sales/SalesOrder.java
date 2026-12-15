@@ -1,11 +1,13 @@
 package com.muzhi.minierp.entity.sales;
 
+import com.alibaba.fastjson2.annotation.JSONField;
 import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -15,6 +17,7 @@ import java.io.Serializable;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 /**
  * <p>
@@ -83,10 +86,10 @@ public class SalesOrder implements Serializable {
     private LocalDate numberDate;
 
     /**
-     * 同一编号日的流水号，两种币种共用 1～999
+     * 同一编号日两种币种共用的正整数流水，至少展示三位
      */
     @TableField("daily_sequence")
-    private Short dailySequence;
+    private Integer dailySequence;
 
     /**
      * 所属销售员档案 ID（逻辑关联），订单访问范围依据，不使用创建账号代替
@@ -143,7 +146,7 @@ public class SalesOrder implements Serializable {
     private Long quotationId;
 
     /**
-     * 订单状态：RECEIVING=收款中，PENDING_COMPLETION=待完结，COMPLETED=已完结；由收款生效及财务完结在同一事务内维护
+     * 订单状态，参见 {@link com.muzhi.minierp.enums.OrderEnum.Status}
      */
     @TableField("status")
     private String status;
@@ -225,4 +228,79 @@ public class SalesOrder implements Serializable {
      */
     @TableField("tax_amount")
     private BigDecimal taxAmount;
+
+    /**
+     * 乐观锁版本，新增为 0，更新成功后递增。
+     */
+    @Version
+    @TableField("version")
+    private Integer version;
+
+    /**
+     * 建单时销售员档案版本，历史未知时为空
+     */
+    @TableField("salesperson_version")
+    private Integer salespersonVersion;
+
+    /**
+     * 建单时有效代理档案版本，无有效代理或历史未知时为空
+     */
+    @TableField("agent_version")
+    private Integer agentVersion;
+
+    /**
+     * 转单锁定前的来源报价版本，直接建单或历史未知时为空
+     */
+    @TableField("quotation_version")
+    private Integer quotationVersion;
+
+    /**
+     * 创建时的当前角色编码，历史记录可能为空
+     */
+    @TableField("create_role_code")
+    private String createRoleCode;
+
+    /**
+     * 原始提交的客户端幂等键，同一创建账号在本表内不得重复使用
+     */
+    @TableField("request_id")
+    private UUID requestId;
+
+    /**
+     * 服务端计算的首次提交内容 SHA-256 十六进制摘要，后续修改不覆盖
+     */
+    @JSONField(serialize = false, deserialize = false)
+    @ToString.Exclude
+    @TableField("request_hash")
+    private String requestHash;
+
+    /**
+     * 取消前的订单状态，仅收款中或待完结，参见 {@link com.muzhi.minierp.enums.OrderEnum.Status}
+     */
+    @TableField("status_before_cancel")
+    private String statusBeforeCancel;
+
+    /**
+     * 取消原因，取消后不可修改
+     */
+    @TableField("cancel_reason")
+    private String cancelReason;
+
+    /**
+     * 取消操作人系统用户 ID
+     */
+    @TableField("cancelled_by")
+    private Long cancelledBy;
+
+    /**
+     * 取消时的当前角色编码
+     */
+    @TableField("cancel_role_code")
+    private String cancelRoleCode;
+
+    /**
+     * 取消时间，后续备注修改不覆盖
+     */
+    @TableField("cancelled_at")
+    private OffsetDateTime cancelledAt;
 }

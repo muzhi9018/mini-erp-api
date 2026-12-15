@@ -51,7 +51,12 @@ public interface OrderEnum {
         /**
          * 财务已完结
          */
-        COMPLETED("COMPLETED", "已完结");
+        COMPLETED("COMPLETED", "已完结"),
+
+        /**
+         * 已取消
+         */
+        CANCELLED("CANCELLED", "已取消");
 
         private final String code;
 
@@ -213,7 +218,12 @@ public interface OrderEnum {
         /**
          * 已驳回，不计入收齐
          */
-        REJECTED("REJECTED", "已驳回");
+        REJECTED("REJECTED", "已驳回"),
+
+        /**
+         * 订单取消后作废
+         */
+        VOIDED("VOIDED", "已作废");
 
         private final String code;
 
@@ -395,6 +405,50 @@ public interface OrderEnum {
                 }
             }
             return null;
+        }
+    }
+
+    /**
+     * 订单变更对象
+     */
+    @Getter
+    enum ChangeTarget {
+
+        ORDER("ORDER", "订单"),
+        ORDER_ITEM("ORDER_ITEM", "商品行"),
+        PAYMENT("PAYMENT", "客户收款");
+
+        private final String code;
+
+        private final String name;
+
+        ChangeTarget(String code, String name) {
+            this.code = code;
+            this.name = name;
+        }
+    }
+
+    /**
+     * 订单变更操作
+     */
+    @Getter
+    enum ChangeAction {
+
+        UPDATE_REMARK("UPDATE_REMARK", "修改备注"),
+        CANCEL("CANCEL", "取消订单"),
+        CREATE("CREATE", "登记收款或补正"),
+        UPDATE("UPDATE", "修改收款"),
+        APPROVE("APPROVE", "通过"),
+        REJECT("REJECT", "驳回"),
+        VOID("VOID", "作废收款");
+
+        private final String code;
+
+        private final String name;
+
+        ChangeAction(String code, String name) {
+            this.code = code;
+            this.name = name;
         }
     }
 }

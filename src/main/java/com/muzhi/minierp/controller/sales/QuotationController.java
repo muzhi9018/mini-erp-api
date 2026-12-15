@@ -126,12 +126,12 @@ public class QuotationController {
         Assert.isTrue(id == null || id <= 0, "quotation.id-invalid", "业务 ID 必须大于 0");
     }
 
-    static void validateVersionedId(Long id, Long version) {
+    static void validateVersionedId(Long id, Integer version) {
         QuotationController.validateId(id);
         QuotationController.validateVersion(version);
     }
 
-    static void validateVersion(Long version) {
+    static void validateVersion(Integer version) {
         Assert.isTrue(version == null || version < 0, "quotation.version-invalid", "期望版本不能为空且不能小于 0");
     }
 

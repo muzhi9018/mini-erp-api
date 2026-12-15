@@ -4,8 +4,8 @@
 
 ## 安装与授权
 
-1. 新库执行 [schema.sql](sql/schema.sql)；尚未创建团队三张表的已有库执行 [20261202_salesperson_agent.sql](sql/20261202_salesperson_agent.sql)，二选一。
-2. 系统菜单、ERP 根目录及角色已初始化后，执行 [20261202_team_permissions.sql](sql/20261202_team_permissions.sql)。脚本可重复执行，默认只授予 `SUPER_ADMIN`，其他角色需显式授权。
+1. 新库执行 [schema.sql](sql/schema.sql)。只有基础 28 张表且全部 ERP 业务表均未创建的库可执行 [v1.1.0.sql](sql/v1.1.0.sql)。
+2. 在现有角色和菜单中分配下列权限。建表脚本不初始化权限。
 3. 已登录账号需按现有认证流程重新获取当前角色的权限。创建业务档案、绑定账号不会授予角色或权限。
 
 接口均需要登录，操作及请求中敏感字段的权限统一由现有 Spring Security `@PreAuthorize` 校验；查询字段裁剪使用当前认证账号的授权信息。返回 `JsonResult<T>`。分页数据使用项目现有 `IPage<T>`，参数统一为 `pageNum`（默认 1）与 `pageSize`（默认 15，范围 1～100）。大整数 ID 按字符串处理，不在前端转成浮点数。
@@ -21,9 +21,9 @@
 | `POST /{profile}/create` | 对应档案 VO | `AgentVO` / `SalespersonVO`（仅 ID、版本和状态） | `team-manager:{profile}:create` |
 | `POST /{profile}/update` | 对应档案 VO | 同上 | `team-manager:{profile}:update` |
 | `POST /{profile}/change/status` | 对应档案 VO 的 `id`、`version`、`status` | 同上 | `team-manager:{profile}:change-status` |
-| `POST /{profile}/account/bind` | 对应档案 VO 的 `id`、`version`、`accountBinding` | 同上 | `team-manager:account:bind` |
+| `POST /{profile}/account/bind` | 对应档案 VO 的 `id`、`version`、`accountBinding` | 同上 | `team-manager:{profile}:bind-user` |
 | `GET /{profile}/changes` | `id`、分页参数 | `IPage<TeamProfileChange>` | `team-manager:{profile}:query` |
-| `POST /salesperson/commission/update` | `SalespersonVO` 的 `id`、`version`、`commissionRate` | `SalespersonVO` | `team-manager:commission:update` |
+| `POST /salesperson/update/commission` | `SalespersonVO` 的 `id`、`version`、`commissionRate` | `SalespersonVO` | `team-manager:salesperson:update-commission` |
 | `GET /agent/salespeople` | 代理档案 `id`、筛选及分页参数 | `IPage<SalespersonVO>` | 同时具备代理与销售员查询权限 |
 | `GET /agent/my-salespeople` | `keyword`、`status`、分页参数 | `IPage<SalespersonVO>` | `team-manager:agent:my-salespeople` |
 
@@ -40,6 +40,10 @@
 两类档案共用的业务字段为 `id`、`name`、`phone`、`remark`、`status`、`version`；只读审计字段为 `gmtCreate`、`gmtModified`、`createUser`、`updateUser`。代理增加 `salespersonCount`，只表示当前关联数量，不包含历史关系。
 
 姓名去除首尾 Unicode 空白后为 1～128 字符，电话最多 64 字符，备注最多 1000 字符。姓名、电话不唯一，文本作为普通文本展示。新增状态固定为 `ENABLED`，版本固定为 0；客户端提交的主键、状态、版本、审计字段不用于创建。普通编辑只保存姓名、电话、备注及下述显式提交的配置，不修改状态。普通文本字段按完整表单提交，省略或置空电话 / 备注会清空对应字段。
+
+## 基本工资
+
+销售员新增、编辑支持 `baseSalary`，单位 CNY，非负，最多 18 位整数、2 位小数。省略或传 null 保留，新增未填表示未配置。0 表示明确配置为零。清空时提交 `clearBaseSalary: true` 且不传金额。写入或清空须另有 `team-manager:salesperson:update-salary`，列表、详情和历史回读须另有 `team-manager:salesperson:salary-query`。历史按操作时的 `operatorRoleCode` 追溯。工资不写入订单或代理本人名单。
 
 ## 比例和关系一次保存
 
@@ -60,13 +64,13 @@
 
 `10.25` 表示 `10.25%`。比例均用 `BigDecimal` 保存百分数，范围 0～100，最多两位有效小数，不舍入非法输入。两个代理比例独立校验，不限制它们之和。四个配置字段中的任意一个为非空值，就表示提交整组配置，`commissionRate` 必填；有 `agentId` 时两个代理比例也必填，零值必须显式提交。
 
-- 新增时四个配置字段均省略或为 `null`，自身提成初始化为 0，代理及两个代理比例均为空。无配置维护权限也能按该默认值建档。
-- 更新时四个配置字段均省略或为 `null`，完整保留原配置；提交任意非空配置字段需要 `team-manager:commission:update`，与档案资料维护权限共同控制所属代理及分配配置。
+- 新增必须具有提成配置维护权限并显式提交 `commissionRate`。允许 0，未填写时拒绝。
+- 更新时四个配置字段均省略或为 `null`，完整保留原配置；提交任意非空配置字段需要 `team-manager:salesperson:update-commission`，与档案资料维护权限共同控制所属代理及分配配置。
 - 更换代理时显式提交自身提成、新 `agentId` 和重新确认的两项比例，不能仅提交 ID 让后端沿用原比例。新代理必须启用；保留已停用代理的原关系仍可编辑资料和配置。
 - 解除代理时提交必填的 `commissionRate`，同时令 `agentId`、`agentCommissionShareRate`、`agentProfitShareRate` 全部为 `null`；不会留下脱离代理的比例。
-- 仅有提成配置维护权限时，使用 `/salesperson/commission/update`，只提交自身 `commissionRate`，不提交代理 ID 或代理比例；该接口不会改变姓名、账号绑定、代理关系和两项分配。
+- 仅有提成配置维护权限时，使用 `/salesperson/update/commission`，只提交自身 `commissionRate`，不提交代理 ID 或代理比例；该接口不会改变姓名、账号绑定、代理关系和两项分配。
 
-管理列表、详情及历史中的三个比例都需要额外的 `team-manager:commission:query`。没有该权限时比例字段为空或不输出，仍可读取所属代理 ID 及其展示信息，不能把缺失字段显示为 0%。当前代理的名称与状态是只读字段 `agentName`、`agentStatus`；历史只保留操作时的关系 ID，不补入当前名称冒充历史值。
+管理列表、详情及历史中的三个比例都需要额外的 `team-manager:salesperson:commission-query`。没有该权限时比例字段为空或不输出，仍可读取所属代理 ID 及其展示信息，不能把缺失字段显示为 0%。当前代理的名称与状态是只读字段 `agentName`、`agentStatus`；历史只保留操作时的关系 ID，不补入当前名称冒充历史值。
 
 ## 账号绑定
 
@@ -78,7 +82,7 @@
 | `{"userId":"..."}` | 绑定账号 | 绑定或替换账号 |
 | `{"userId":null}` 或 `{}` | 不关联账号 | 明确解除账号 |
 
-显式提交绑定对象需要 `team-manager:account:bind`。只维护绑定时可用独立 `/account/bind` 路由，必须提交 `id`、期望 `version` 和绑定对象，不需要资料编辑权限。该路由只修改账号关联。
+显式提交绑定对象需要 `team-manager:{profile}:bind-user`。只维护绑定时可用独立 `/account/bind` 路由，必须提交 `id`、期望 `version` 和绑定对象，不需要资料编辑权限。该路由只修改账号关联。
 
 具有账号关联维护权限的管理查询会返回绑定对象的 `userId`、只读 `username`、账号 `status`、`available`；无绑定时该对象为空，无关联维护权限时隐藏整个绑定对象。账号被删除或停用后仍保留原 `userId`，`available=false`，不删除档案、不解除代理关系、不清空比例。保留原绑定不要求账号仍可用，新增或替换账号则必须存在且启用。
 
@@ -94,7 +98,7 @@
 
 变化记录复用 `TeamProfileChange`，按版本倒序返回记录 ID、档案类型和 ID、版本、`action`、`gmtCreate`、`createUser`、`beforeData`、`afterData`。动作是 `CREATE`、`UPDATE`、`ENABLE`、`DISABLE`；新增前值为空。内部更新时间、更新人和逻辑删除字段不输出。
 
-前后值复用 `TeamProfileSnapshot`，其字段平铺并沿用快照的下划线命名，例如 `user_id`、`commission_rate`、`agent_id`、`agent_commission_share_rate`、`agent_profit_share_rate`。Service 在序列化之前，按查询者权限移除账号 ID 和比例字段；返回的是明确类型且经过权限裁剪的快照，不直接透传原始 JSONB，也不修改持久化的历史记录。
+前后值复用 `TeamProfileSnapshot`，其字段平铺并沿用快照的下划线命名，例如 `user_id`、`commission_rate`、`agent_id`、`agent_commission_share_rate`、`agent_profit_share_rate`、`base_salary`。Service 在序列化之前，按查询者权限裁剪账号 ID、工资和比例字段；返回的是明确类型且经过权限裁剪的快照，不直接透传原始 JSONB，也不修改持久化的历史记录。
 
 ## 代理本人名单
 
@@ -122,4 +126,4 @@
 
 联调需将原 `configuration.*` 字段改为销售员顶层字段，变化记录改为读取前后快照的平铺下划线字段。本人名单与写入结果的 JSON 字段不变。
 
-自动化验证位于 `TeamProfileIntegrationTest`，使用临时 PostgreSQL、真实 Mapper、生成映射、Spring 事务和方法权限，覆盖比例与清空、账号唯一性与并发竞争、乐观版本、候选并发停用、审计回滚、字段权限、本人范围和权限脚本重复安装；既有 `TeamProfileSnapshotTypeHandlerTest` 验证 JSONB 兼容性。测试不连接业务数据库。
+运行 `mvn -Dtest=F0OrderTest test`，通过临时 PostgreSQL 核对基本工资、档案变更及历史字段权限、建单时代理归属和改绑后的订单范围。测试直接调用服务和控制器，菜单及登录权限需在部署环境联调。

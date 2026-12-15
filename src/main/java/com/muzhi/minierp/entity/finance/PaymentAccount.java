@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -113,6 +114,7 @@ public class PaymentAccount implements Serializable {
     /**
      * 配置版本，新增为 0，编辑及启停时由应用校验并递增
      */
+    @Version
     @TableField("version")
-    private Long version;
+    private Integer version;
 }

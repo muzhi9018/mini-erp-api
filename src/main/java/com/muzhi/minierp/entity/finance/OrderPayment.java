@@ -1,11 +1,13 @@
 package com.muzhi.minierp.entity.finance;
 
+import com.alibaba.fastjson2.annotation.JSONField;
 import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -14,6 +16,7 @@ import java.io.Serial;
 import java.io.Serializable;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 /**
  * <p>
@@ -142,7 +145,7 @@ public class OrderPayment implements Serializable {
     private String source;
 
     /**
-     * 收款状态：PENDING=待审核，EFFECTIVE=已生效，REJECTED=已驳回；待审核及驳回款项不计入收齐判断
+     * 收款状态，参见 {@link com.muzhi.minierp.enums.OrderEnum.PaymentStatus}
      */
     @TableField("status")
     private String status;
@@ -176,4 +179,31 @@ public class OrderPayment implements Serializable {
      */
     @TableField("previous_payment_id")
     private Long previousPaymentId;
+
+    /**
+     * 乐观锁版本，新增为 0，更新成功后递增。
+     */
+    @Version
+    @TableField("version")
+    private Integer version;
+
+    /**
+     * 订单取消前的收款状态，作废后保留原审核字段，参见 {@link com.muzhi.minierp.enums.OrderEnum.PaymentStatus}
+     */
+    @TableField("status_before_void")
+    private String statusBeforeVoid;
+
+    /**
+     * 原始提交的客户端幂等键，同一创建账号在本表内不得重复使用
+     */
+    @TableField("request_id")
+    private UUID requestId;
+
+    /**
+     * 服务端计算的首次提交内容 SHA-256 十六进制摘要，后续修改不覆盖
+     */
+    @JSONField(serialize = false, deserialize = false)
+    @ToString.Exclude
+    @TableField("request_hash")
+    private String requestHash;
 }

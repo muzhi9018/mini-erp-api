@@ -1,8 +1,8 @@
 package com.muzhi.minierp.entity.vault;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.muzhi.minierp.handler.VaultJsonTypeHandler;
-import com.muzhi.minierp.handler.VaultUuidTypeHandler;
+import com.muzhi.minierp.handler.type.VaultJsonTypeHandler;
+import com.muzhi.minierp.handler.type.VaultUuidTypeHandler;
 import lombok.Getter;
 import lombok.Setter;
 

@@ -43,6 +43,7 @@ public final class OrderValidation {
      */
     public static void create(SalesOrderVO form) {
         Assert.isNull(form, "order.form-required", "请提交订单表单");
+        Assert.isNull(form.getRequestId(), "order.request-required", "请提供本次提交的唯一标识");
         if (form.getQuotationId() != null) {
             OrderValidation.id(form.getQuotationId());
             Assert.isTrue(form.getQuotationVersion() == null || form.getQuotationVersion() < 0,
@@ -56,8 +57,6 @@ public final class OrderValidation {
             OrderValidation.currency(form.getCurrency(), true);
         }
         OrderValidation.text(form.getCustomerName(), 256);
-        boolean customerMissing = form.getCustomerName() == null || form.getCustomerName().isBlank();
-        Assert.isTrue(customerMissing, "order.customer-required", "请填写客户名称");
         OrderValidation.text(form.getContactName(), 64);
         OrderValidation.text(form.getContactPhone(), 64);
         OrderValidation.text(form.getShippingRecipient(), 64);

@@ -85,7 +85,9 @@ public class JwtTokenProvider {
 
         RedisKey.User key = RedisKey.User.USERINFO;
         User user = redisTemplate.opsForValue().get(key.getKey(claims.getSubject()));
-        if (user == null) {
+        Long userId = this.getLongClaim(claims, "userId");
+        if (user == null || userId == null || !userId.equals(user.getId())
+                || roleCode == null || !roleCode.equals(user.getRoleCode())) {
             throw new BadCredentialsException("http.status.unauthorized");
         }
         List<GrantedAuthority> authorities = AuthorityUtils.createAuthorityList(user.getPermissionCodes());
@@ -95,7 +97,7 @@ public class JwtTokenProvider {
                 true,
                 authorities
         );
-        currentUser.setId(this.getLongClaim(claims, "userId"));
+        currentUser.setId(userId);
         currentUser.setUserNo(this.getStringClaim(claims, "userNo"));
         currentUser.setTokenType(this.getStringClaim(claims, "tokenType"));
         currentUser.setRoleCode(roleCode);

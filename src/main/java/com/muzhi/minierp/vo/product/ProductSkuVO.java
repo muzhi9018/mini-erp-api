@@ -32,7 +32,7 @@ public class ProductSkuVO extends ProductSku {
     /**
      * 期望 SKU 行版本
      */
-    private Long expectedVersion;
+    private Integer expectedVersion;
 
     /**
      * 所属商品名称
@@ -47,7 +47,7 @@ public class ProductSkuVO extends ProductSku {
     /**
      * 所属商品统一版本
      */
-    private Long productVersion;
+    private Integer productVersion;
 
     /**
      * 计量单位名称

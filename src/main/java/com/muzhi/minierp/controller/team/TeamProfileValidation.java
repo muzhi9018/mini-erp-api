@@ -48,9 +48,9 @@ public final class TeamProfileValidation {
     /**
      * 校验修改使用的期望版本。
      */
-    public static void version(Long id, Long version) {
+    public static void version(Long id, Integer version) {
         TeamProfileValidation.id(id);
-        Assert.isTrue(version == null || version < 0 || version == Long.MAX_VALUE,
+        Assert.isTrue(version == null || version < 0 || version == Integer.MAX_VALUE,
                 "team.version-required", "请提交有效的档案版本");
     }
 

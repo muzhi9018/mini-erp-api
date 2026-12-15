@@ -1,6 +1,5 @@
 package com.muzhi.minierp.vo.team;
 
-import com.alibaba.fastjson2.annotation.JSONType;
 import com.muzhi.minierp.entity.team.Salesperson;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -43,5 +42,17 @@ public class SalespersonVO extends Salesperson {
     public boolean hasConfiguration() {
         return this.getCommissionRate() != null || this.getAgentId() != null
                 || this.getAgentCommissionShareRate() != null || this.getAgentProfitShareRate() != null;
+    }
+
+    /**
+     * 显式清空基本工资，普通编辑省略工资或传空均保留原值。
+     */
+    private Boolean clearBaseSalary;
+
+    /**
+     * 工资配置权限独立于比例维护权限。
+     */
+    public boolean hasSalaryChange() {
+        return this.getBaseSalary() != null || Boolean.TRUE.equals(this.clearBaseSalary);
     }
 }

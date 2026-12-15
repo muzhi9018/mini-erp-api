@@ -113,16 +113,10 @@ public class ProductImageServiceImpl extends ServiceImpl<ProductImageMapper, Pro
         Assert.isTrue(versionConflict, "product.version-conflict", "资料已更新，请重新读取后确认");
         this.replace(ProductEnum.ImageType.PRODUCT, product.getId(), query.getImages());
 
-        LambdaUpdateWrapper<Product> versionUpdate = Wrappers.lambdaUpdate();
-        versionUpdate.eq(Product::getId, product.getId());
-        versionUpdate.eq(Product::getVersion, product.getVersion());
-        Long version = Math.incrementExact(product.getVersion());
-        versionUpdate.set(Product::getVersion, version);
-        Product audit = new Product();
-        int updated = productMapper.update(audit, versionUpdate);
+        int updated = productMapper.incrementVersion(product);
         Assert.isTrue(updated != 1, "product.version-conflict", "资料已更新，请重新读取后确认");
         List<ProductImageVO> images = this.listByProduct(product.getId());
-        return new ProductRequests.ImagesResult(product.getId(), version, images);
+        return new ProductRequests.ImagesResult(product.getId(), product.getVersion(), images);
     }
 
     @Override

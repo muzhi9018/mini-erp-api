@@ -1,4 +1,4 @@
-package com.muzhi.minierp.handler;
+package com.muzhi.minierp.handler.fill;
 
 import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
 import com.muzhi.minierp.model.User;

@@ -108,6 +108,7 @@ public class Product implements Serializable {
     /**
      * 商品统一版本，商品、图片、规格、SKU 及影响展示的共享资料更新时由应用在同一事务中递增，一次操作每款商品只加 1
      */
+    @Version
     @TableField("version")
-    private Long version;
+    private Integer version;
 }

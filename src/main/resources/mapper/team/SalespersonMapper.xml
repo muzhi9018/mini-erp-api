@@ -16,7 +16,7 @@
         SELECT p.id, p.name, p.phone, p.remark, p.status, p.version,
             p.gmt_create, p.gmt_modified, p.create_user, p.update_user, p.user_id,
             u.username AS account_username, u.status AS account_status,
-            COALESCE(u.status = 1, false) AS account_available, p.commission_rate, p.agent_id, p.agent_commission_share_rate, p.agent_profit_share_rate,
+            COALESCE(u.status = 1, false) AS account_available, p.base_salary, p.commission_rate, p.agent_id, p.agent_commission_share_rate, p.agent_profit_share_rate,
             a.name AS agent_name, a.status AS agent_status
         FROM salesperson p
         LEFT JOIN sys_user u ON u.id = p.user_id AND u.is_deleted = false

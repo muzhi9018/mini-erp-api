@@ -30,12 +30,12 @@ public class SalesOrderItemVO extends SalesOrderItem {
     /**
      * 新选商品确认的商品版本
      */
-    private Long productVersion;
+    private Integer productVersion;
 
     /**
      * 新选商品确认的 SKU 行版本
      */
-    private Long skuVersion;
+    private Integer skuVersion;
 
     /**
      * 系统商品行的历史快照，手动录入行为空

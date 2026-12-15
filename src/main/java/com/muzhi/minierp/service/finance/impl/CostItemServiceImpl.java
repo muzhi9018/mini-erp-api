@@ -72,7 +72,7 @@ public class CostItemServiceImpl extends ServiceImpl<CostItemMapper, CostItem> i
         item.setDescription(form.getDescription());
         item.setSource(OrderEnum.CostSource.MANUAL.getCode());
         item.setStatus(OrderEnum.ConfigStatus.ENABLED.getCode());
-        item.setVersion(0L);
+        item.setVersion(0);
         item.setIsDeleted(false);
         try {
             super.baseMapper.insert(item);
@@ -111,7 +111,7 @@ public class CostItemServiceImpl extends ServiceImpl<CostItemMapper, CostItem> i
         return BeanConvertUtils.convert(this.load(item.getId()), CostItemVO.class);
     }
 
-    private CostItem requireManual(Long id, Long version) {
+    private CostItem requireManual(Long id, Integer version) {
         CostItem item = this.load(id);
         boolean systemItem = OrderEnum.CostSource.PURCHASE.getCode().equals(item.getSource());
         Assert.isTrue(systemItem, "finance.cost-item.system-readonly", "系统采购成本项不能按普通配置修改");
@@ -141,12 +141,11 @@ public class CostItemServiceImpl extends ServiceImpl<CostItemMapper, CostItem> i
     private void saveVersioned(CostItem item) {
         LambdaUpdateWrapper<CostItem> update = Wrappers.lambdaUpdate();
         update.eq(CostItem::getId, item.getId());
-        update.eq(CostItem::getVersion, item.getVersion());
         update.set(CostItem::getName, item.getName());
         update.set(CostItem::getDescription, item.getDescription());
         update.set(CostItem::getStatus, item.getStatus());
-        update.set(CostItem::getVersion, Math.incrementExact(item.getVersion()));
         CostItem audit = new CostItem();
+        audit.setVersion(item.getVersion());
         int updated = super.baseMapper.update(audit, update);
         Assert.isTrue(updated != 1, "finance.cost-item.version-conflict", "配置已更新，请重新读取后确认");
     }

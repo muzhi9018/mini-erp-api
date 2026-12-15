@@ -28,7 +28,7 @@ public class ProductSpecVO extends ProductSpec {
     /**
      * 期望商品版本
      */
-    private Long expectedVersion;
+    private Integer expectedVersion;
 
     /**
      * 候选值列表

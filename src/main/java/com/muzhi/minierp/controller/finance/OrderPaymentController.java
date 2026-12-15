@@ -3,6 +3,7 @@ package com.muzhi.minierp.controller.finance;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.muzhi.minierp.model.JsonResult;
 import com.muzhi.minierp.service.finance.IOrderPaymentService;
+import com.muzhi.minierp.util.Assert;
 import com.muzhi.minierp.vo.finance.OrderPaymentVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -76,6 +77,7 @@ public class OrderPaymentController {
     @PreAuthorize("hasAnyAuthority('sales-manager:order:payment-create', 'finance-manager:order-payment:create')")
     public JsonResult<OrderPaymentVO> create(@RequestBody OrderPaymentVO form) {
         FinanceValidation.payment(form);
+        Assert.isNull(form.getRequestId(), "order.request-required", "请提供本次提交的唯一标识");
         OrderPaymentVO result = orderPaymentService.create(form);
         return JsonResult.success(result);
     }
@@ -86,7 +88,7 @@ public class OrderPaymentController {
     @PostMapping("/approve")
     @PreAuthorize("hasAuthority('finance-manager:payment-review:review')")
     public JsonResult<OrderPaymentVO> approve(@RequestBody OrderPaymentVO reference) {
-        FinanceValidation.approve(reference);
+        FinanceValidation.review(reference);
         OrderPaymentVO result = orderPaymentService.approve(reference);
         return JsonResult.success(result);
     }
@@ -99,6 +101,18 @@ public class OrderPaymentController {
     public JsonResult<OrderPaymentVO> reject(@RequestBody OrderPaymentVO reference) {
         FinanceValidation.reject(reference);
         OrderPaymentVO result = orderPaymentService.reject(reference);
+        return JsonResult.success(result);
+    }
+
+    /**
+     * 修改待审核收款，驳回补正仍通过新增接口关联原记录。
+     */
+    @PostMapping("/update")
+    @PreAuthorize("hasAnyAuthority('sales-manager:order:payment-create', 'finance-manager:order-payment:create')")
+    public JsonResult<OrderPaymentVO> update(@RequestBody OrderPaymentVO form) {
+        FinanceValidation.payment(form);
+        FinanceValidation.review(form);
+        OrderPaymentVO result = orderPaymentService.updatePending(form);
         return JsonResult.success(result);
     }
 }

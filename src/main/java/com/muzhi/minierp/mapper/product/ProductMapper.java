@@ -22,6 +22,20 @@ import com.muzhi.minierp.vo.product.ProductQueryVO;
 public interface ProductMapper extends BaseMapper<Product> {
 
     /**
+     * 图片、规格、SKU 或单位变化时仅更新商品版本和审计字段。
+     */
+    default int incrementVersion(Product product) {
+        Product audit = new Product();
+        audit.setId(product.getId());
+        audit.setVersion(product.getVersion());
+        int updated = this.updateById(audit);
+        if (updated == 1) {
+            product.setVersion(audit.getVersion());
+        }
+        return updated;
+    }
+
+    /**
      * 递增指定类目下有效商品的统一版本，审计字段沿用自动填充。
      */
     int incrementVersionsByCategoryIds(@Param("categoryIds") List<Long> categoryIds, @Param(Constants.ENTITY) Product product);

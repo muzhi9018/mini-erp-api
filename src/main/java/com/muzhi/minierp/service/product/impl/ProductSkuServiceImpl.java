@@ -95,7 +95,8 @@ public class ProductSkuServiceImpl extends ServiceImpl<ProductSkuMapper, Product
             ProductSku created = this.insertSku(product.getId(), sku, selections);
             createdIds.add(created.getId());
         }
-        this.incrementProductVersion(product);
+        int versionUpdated = productMapper.incrementVersion(product);
+        Assert.isTrue(versionUpdated != 1, "product.version-conflict", "资料已更新，请重新读取后确认");
         List<ProductSkuVO> all = this.listByProduct(product.getId());
         return all.stream().filter(sku -> createdIds.contains(sku.getId())).toList();
     }
@@ -320,7 +321,7 @@ public class ProductSkuServiceImpl extends ServiceImpl<ProductSkuMapper, Product
         sku.setSpecificationKey(key);
         sku.setStatus(query.getStatus());
         sku.setSortOrder(query.getSortOrder() == null ? 0 : query.getSortOrder());
-        sku.setVersion(0L);
+        sku.setVersion(0);
         sku.setIsDeleted(false);
         try {
             super.baseMapper.insert(sku);
@@ -377,18 +378,17 @@ public class ProductSkuServiceImpl extends ServiceImpl<ProductSkuMapper, Product
     private LambdaUpdateWrapper<ProductSku> versionedUpdate(ProductSku sku) {
         LambdaUpdateWrapper<ProductSku> update = Wrappers.lambdaUpdate();
         update.eq(ProductSku::getId, sku.getId());
-        update.eq(ProductSku::getVersion, sku.getVersion());
-        Long nextVersion = Math.incrementExact(sku.getVersion());
-        update.set(ProductSku::getVersion, nextVersion);
         return update;
     }
 
     private ProductRequests.SkuResult finishUpdate(Product product, ProductSku sku, LambdaUpdateWrapper<ProductSku> update) {
-        int changed = super.baseMapper.update(new ProductSku(), update);
+        ProductSku audit = new ProductSku();
+        audit.setVersion(sku.getVersion());
+        int changed = super.baseMapper.update(audit, update);
         Assert.isTrue(changed != 1, "product.version-conflict", "资料已更新，请重新读取后确认");
-        Long productVersion = this.incrementProductVersion(product);
-        Long skuVersion = Math.incrementExact(sku.getVersion());
-        return new ProductRequests.SkuResult(sku.getId(), sku.getStockQuantity(), skuVersion, productVersion);
+        int versionUpdated = productMapper.incrementVersion(product);
+        Assert.isTrue(versionUpdated != 1, "product.version-conflict", "资料已更新，请重新读取后确认");
+        return new ProductRequests.SkuResult(sku.getId(), sku.getStockQuantity(), audit.getVersion(), product.getVersion());
     }
 
     private IPage<ProductSkuVO> queryPage(
@@ -465,7 +465,7 @@ public class ProductSkuServiceImpl extends ServiceImpl<ProductSkuMapper, Product
     /**
      * 已锁定所属商品后，锁定 SKU 并校验客户端确认的行版本。
      */
-    private ProductSku lockSku(Long skuId, Long expectedVersion) {
+    private ProductSku lockSku(Long skuId, Integer expectedVersion) {
         ProductSku sku = super.baseMapper.selectForUpdate(skuId);
         Assert.isNull(sku, "product.sku.not-found", "SKU 不存在或已删除");
         boolean versionConflict = !Objects.equals(sku.getVersion(), expectedVersion);
@@ -479,21 +479,5 @@ public class ProductSkuServiceImpl extends ServiceImpl<ProductSkuMapper, Product
     private void checkQuantity(BigDecimal quantity, int quantityScale) {
         BigDecimal normalized = quantity.stripTrailingZeros();
         Assert.isTrue(normalized.scale() > quantityScale, "product.sku.quantity-scale", "库存数量超出 SKU 允许的小数位数");
-    }
-
-    /**
-     * 带期望版本原子递增所属商品版本，与当前业务修改一起提交。
-     */
-    private Long incrementProductVersion(Product product) {
-        LambdaUpdateWrapper<Product> update = Wrappers.lambdaUpdate();
-        update.eq(Product::getId, product.getId());
-        update.eq(Product::getVersion, product.getVersion());
-        Long nextVersion = Math.incrementExact(product.getVersion());
-        update.set(Product::getVersion, nextVersion);
-        Product audit = new Product();
-        int updated = productMapper.update(audit, update);
-        Assert.isTrue(updated != 1, "product.version-conflict", "资料已更新，请重新读取后确认");
-        product.setVersion(nextVersion);
-        return nextVersion;
     }
 }

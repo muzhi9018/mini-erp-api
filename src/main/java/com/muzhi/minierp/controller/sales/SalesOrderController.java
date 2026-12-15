@@ -5,8 +5,11 @@ import com.muzhi.minierp.controller.product.ProductQueryValidation;
 import com.muzhi.minierp.model.JsonResult;
 import com.muzhi.minierp.service.product.IProductSkuService;
 import com.muzhi.minierp.service.sales.ISalesOrderService;
+import com.muzhi.minierp.util.Assert;
 import com.muzhi.minierp.vo.product.ProductOptionVO;
 import com.muzhi.minierp.vo.product.ProductQueryVO;
+import com.muzhi.minierp.vo.sales.SalesOrderChangeVO;
+import com.muzhi.minierp.vo.sales.SalesOrderItemVO;
 import com.muzhi.minierp.vo.sales.SalesOrderVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,6 +19,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * <p>
@@ -81,6 +87,75 @@ public class SalesOrderController {
     public JsonResult<SalesOrderVO> detail(@RequestParam Long id) {
         OrderValidation.id(id);
         SalesOrderVO result = salesOrderService.detail(id);
+        return JsonResult.success(result);
+    }
+
+    /**
+     * 预览当前建单归属。
+     */
+    @GetMapping("/ownership")
+    @PreAuthorize("hasAuthority('sales-manager:order:create')")
+    public JsonResult<SalesOrderVO> ownership() {
+        SalesOrderVO result = salesOrderService.previewOwnership();
+        return JsonResult.success(result);
+    }
+
+    /**
+     * 按当前订单版本取消，保留取消原因及原收款事实。
+     */
+    @PostMapping("/cancel")
+    @PreAuthorize("hasAuthority('sales-manager:order:cancel')")
+    public JsonResult<SalesOrderVO> cancel(@RequestBody SalesOrderVO form) {
+        this.validateVersion(form);
+        String reason = form.getCancelReason();
+        Assert.isTrue(reason == null || reason.isBlank(), "order.cancel-reason", "请填写取消原因");
+        OrderValidation.text(reason, 1024);
+        SalesOrderVO result = salesOrderService.cancel(form);
+        return JsonResult.success(result);
+    }
+
+    /**
+     * 同一次保存的订单及商品行备注共用一个订单版本。
+     */
+    @PostMapping("/remark")
+    @PreAuthorize("hasAuthority('sales-manager:order:update')")
+    public JsonResult<SalesOrderVO> remark(@RequestBody SalesOrderVO form) {
+        this.validateVersion(form);
+        OrderValidation.text(form.getRemark(), 1024);
+        if (form.getItems() != null) {
+            Set<Long> ids = new HashSet<>();
+            for (SalesOrderItemVO line : form.getItems()) {
+                Assert.isNull(line, "order.id-invalid", "商品行无效");
+                OrderValidation.id(line.getId());
+                boolean repeated = !ids.add(line.getId());
+                Assert.isTrue(repeated, "order.id-invalid", "商品行重复");
+                OrderValidation.text(line.getRemark(), 1024);
+            }
+        }
+        SalesOrderVO result = salesOrderService.updateRemark(form);
+        return JsonResult.success(result);
+    }
+
+    private void validateVersion(SalesOrderVO form) {
+        Assert.isNull(form, "order.form-required", "请提交订单表单");
+        OrderValidation.id(form.getId());
+        Integer version = form.getVersion();
+        Assert.isTrue(version == null || version < 0 || version == Integer.MAX_VALUE,
+                "order.version-conflict", "订单已更新，请刷新后确认");
+    }
+
+    /**
+     * 查询订单、商品行与可见收款的变更记录。
+     */
+    @GetMapping("/changes")
+    @PreAuthorize("hasAnyAuthority('sales-manager:order:query', 'sales-manager:order:query-all')")
+    public JsonResult<IPage<SalesOrderChangeVO>> changes(
+            @RequestParam Long orderId,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "15") Integer pageSize) {
+        OrderValidation.id(orderId);
+        OrderValidation.page(pageNum, pageSize);
+        IPage<SalesOrderChangeVO> result = salesOrderService.history(orderId, pageNum, pageSize);
         return JsonResult.success(result);
     }
 }

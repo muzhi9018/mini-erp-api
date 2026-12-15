@@ -23,7 +23,7 @@ public interface IProductSnapshotService extends IService<ProductSnapshot> {
      * @param expectedSkuVersion 选品确认的 SKU 行版本
      * @return 已有或完整新建的不可变快照
      */
-    ProductSnapshotVO getOrCreate(Long skuId, Long expectedProductVersion, Long expectedSkuVersion);
+    ProductSnapshotVO getOrCreate(Long skuId, Integer expectedProductVersion, Integer expectedSkuVersion);
 
     /**
      * 单据服务确认当前用户可读关联单据后，读取冻结资料。

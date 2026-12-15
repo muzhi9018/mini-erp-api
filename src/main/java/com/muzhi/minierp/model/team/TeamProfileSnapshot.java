@@ -60,7 +60,7 @@ public class TeamProfileSnapshot implements Serializable {
     /**
      * 快照对应的档案版本。
      */
-    private Long version;
+    private Integer version;
 
     /**
      * 销售员自身按利润计提的百分数，代理快照为空。
@@ -81,4 +81,9 @@ public class TeamProfileSnapshot implements Serializable {
      * 代理从公司利润中取得的百分数，未关联或代理快照为空。
      */
     private BigDecimal agentProfitShareRate;
+
+    /**
+     * 基本工资（人民币），未设置时为空。
+     */
+    private BigDecimal baseSalary;
 }

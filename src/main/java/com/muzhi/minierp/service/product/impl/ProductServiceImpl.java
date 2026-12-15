@@ -76,7 +76,7 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
         product.setDescription(StringUtils.trimToNull(query.getDescription()));
         product.setStatus(query.getStatus());
         product.setSortOrder(query.getSortOrder() == null ? 0 : query.getSortOrder());
-        product.setVersion(0L);
+        product.setVersion(0);
         product.setIsDeleted(false);
         try {
             super.baseMapper.insert(product);
@@ -142,7 +142,6 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
         this.checkCategory(query.getCategoryId());
         LambdaUpdateWrapper<Product> update = Wrappers.lambdaUpdate();
         update.eq(Product::getId, product.getId());
-        update.eq(Product::getVersion, product.getVersion());
         update.set(Product::getCategoryId, query.getCategoryId());
         update.set(Product::getName, query.getName().trim());
         update.set(Product::getBrand, StringUtils.trimToNull(query.getBrand()));
@@ -150,8 +149,7 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
         if (query.getSortOrder() != null) {
             update.set(Product::getSortOrder, query.getSortOrder());
         }
-        super.baseMapper.update(new Product(), update);
-        this.incrementProductVersion(product);
+        this.updateVersioned(product, update);
         return super.baseMapper.selectById(product.getId());
     }
 
@@ -161,16 +159,14 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
         Product product = this.lockProduct(query.getId(), query.getExpectedVersion());
         LambdaUpdateWrapper<Product> update = Wrappers.lambdaUpdate();
         update.eq(Product::getId, product.getId());
-        update.eq(Product::getVersion, product.getVersion());
         update.set(Product::getStatus, query.getStatus());
-        super.baseMapper.update(new Product(), update);
-        this.incrementProductVersion(product);
+        this.updateVersioned(product, update);
         return super.baseMapper.selectById(product.getId());
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public Long delete(ProductRequests.VersionedId query) {
+    public Integer delete(ProductRequests.VersionedId query) {
         Product product = this.lockProduct(query.id(), query.expectedVersion());
         LambdaQueryWrapper<ProductSku> skuQuery = Wrappers.lambdaQuery();
         skuQuery.eq(ProductSku::getProductId, product.getId());
@@ -185,11 +181,11 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
             productSkuSpecValueMapper.delete(selections);
             LambdaUpdateWrapper<ProductSku> skuUpdate = Wrappers.lambdaUpdate();
             skuUpdate.eq(ProductSku::getId, sku.getId());
-            skuUpdate.eq(ProductSku::getVersion, sku.getVersion());
             skuUpdate.set(ProductSku::getIsDeleted, true);
-            Long nextSkuVersion = Math.incrementExact(sku.getVersion());
-            skuUpdate.set(ProductSku::getVersion, nextSkuVersion);
-            productSkuMapper.update(new ProductSku(), skuUpdate);
+            ProductSku audit = new ProductSku();
+            audit.setVersion(sku.getVersion());
+            int updated = productSkuMapper.update(audit, skuUpdate);
+            Assert.isTrue(updated != 1, "product.version-conflict", "资料已更新，请重新读取后确认");
         }
         LambdaQueryWrapper<ProductSpec> specQuery = Wrappers.lambdaQuery();
         specQuery.eq(ProductSpec::getProductId, product.getId());
@@ -213,9 +209,22 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
             productImageMapper.delete(skuImages);
         }
 
-        Long version = this.incrementProductVersion(product);
-        super.baseMapper.deleteById(product);
-        return version;
+        LambdaUpdateWrapper<Product> update = Wrappers.lambdaUpdate();
+        update.eq(Product::getId, product.getId());
+        update.set(Product::getIsDeleted, true);
+        this.updateVersioned(product, update);
+        return product.getVersion();
+    }
+
+    /**
+     * 仅写入明确指定的字段，同一条更新同时校验并递增版本。
+     */
+    private void updateVersioned(Product product, LambdaUpdateWrapper<Product> update) {
+        Product audit = new Product();
+        audit.setVersion(product.getVersion());
+        int updated = super.baseMapper.update(audit, update);
+        Assert.isTrue(updated != 1, "product.version-conflict", "资料已更新，请重新读取后确认");
+        product.setVersion(audit.getVersion());
     }
 
     private void checkCategory(Long categoryId) {
@@ -226,27 +235,11 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
     /**
      * 在当前业务事务内锁定商品并校验客户端确认的商品版本。
      */
-    private Product lockProduct(Long productId, Long expectedVersion) {
+    private Product lockProduct(Long productId, Integer expectedVersion) {
         Product product = super.baseMapper.selectForUpdate(productId);
         Assert.isNull(product, "product.not-found", "商品不存在或已删除");
         boolean versionConflict = !Objects.equals(product.getVersion(), expectedVersion);
         Assert.isTrue(versionConflict, "product.version-conflict", "资料已更新，请重新读取后确认");
         return product;
-    }
-
-    /**
-     * 带期望版本原子递增所属商品版本，与当前业务修改一起提交。
-     */
-    private Long incrementProductVersion(Product product) {
-        LambdaUpdateWrapper<Product> update = Wrappers.lambdaUpdate();
-        update.eq(Product::getId, product.getId());
-        update.eq(Product::getVersion, product.getVersion());
-        Long nextVersion = Math.incrementExact(product.getVersion());
-        update.set(Product::getVersion, nextVersion);
-        Product audit = new Product();
-        int updated = super.baseMapper.update(audit, update);
-        Assert.isTrue(updated != 1, "product.version-conflict", "资料已更新，请重新读取后确认");
-        product.setVersion(nextVersion);
-        return nextVersion;
     }
 }

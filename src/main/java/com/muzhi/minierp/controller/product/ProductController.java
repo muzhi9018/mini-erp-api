@@ -169,9 +169,9 @@ public class ProductController {
      */
     @PostMapping("/delete")
     @PreAuthorize("hasAuthority('product-manager:product:delete')")
-    public JsonResult<Long> delete(@RequestBody ProductRequests.VersionedId query) {
+    public JsonResult<Integer> delete(@RequestBody ProductRequests.VersionedId query) {
         this.validateVersionedId(query);
-        Long version = productService.delete(query);
+        Integer version = productService.delete(query);
         return JsonResult.success(version);
     }
 
@@ -527,7 +527,7 @@ public class ProductController {
         Assert.isTrue(id == null || id <= 0, "product.id-invalid", "业务 ID 必须大于0");
     }
 
-    private void validateVersion(Long version) {
+    private void validateVersion(Integer version) {
         Assert.isTrue(version == null || version < 0, "product.version-invalid", "期望版本不能为空且不能小于0");
     }
 

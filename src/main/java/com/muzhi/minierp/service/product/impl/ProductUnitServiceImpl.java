@@ -84,15 +84,8 @@ public class ProductUnitServiceImpl extends ServiceImpl<ProductUnitMapper, Produ
         }
         if (nameChanged) {
             for (Product product : products) {
-                LambdaUpdateWrapper<Product> versionUpdate = Wrappers.lambdaUpdate();
-                versionUpdate.eq(Product::getId, product.getId());
-                versionUpdate.eq(Product::getVersion, product.getVersion());
-                Long nextVersion = Math.incrementExact(product.getVersion());
-                versionUpdate.set(Product::getVersion, nextVersion);
-                Product audit = new Product();
-                int updated = productMapper.update(audit, versionUpdate);
+                int updated = productMapper.incrementVersion(product);
                 Assert.isTrue(updated != 1, "product.version-conflict", "资料已更新，请重新读取后确认");
-                product.setVersion(nextVersion);
             }
         }
         return super.baseMapper.selectById(unit.getId());

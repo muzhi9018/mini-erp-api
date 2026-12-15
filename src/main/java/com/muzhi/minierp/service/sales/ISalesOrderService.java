@@ -3,6 +3,7 @@ package com.muzhi.minierp.service.sales;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.muzhi.minierp.entity.sales.SalesOrder;
+import com.muzhi.minierp.vo.sales.SalesOrderChangeVO;
 import com.muzhi.minierp.vo.sales.SalesOrderVO;
 
 /**
@@ -44,4 +45,24 @@ public interface ISalesOrderService extends IService<SalesOrder> {
      * 按已生效收款重新计算收款中或待完结，已完结订单不降级。
      */
     void refreshPaymentStatus(SalesOrder order);
+
+    /**
+     * 返回当前有效销售及代理归属预览。
+     */
+    SalesOrderVO previewOwnership();
+
+    /**
+     * 取消未完结订单并原子作废收款。
+     */
+    SalesOrderVO cancel(SalesOrderVO form);
+
+    /**
+     * 按订单版本维护订单或所属商品行备注。
+     */
+    SalesOrderVO updateRemark(SalesOrderVO form);
+
+    /**
+     * 按当前订单范围查询变更历史。
+     */
+    IPage<SalesOrderChangeVO> history(Long orderId, Integer pageNum, Integer pageSize);
 }

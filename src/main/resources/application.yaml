@@ -23,9 +23,9 @@ spring:
     active: dev
 
 
-# Mybatis Plus 打印日志
+# Mybatis Plus 相关配置
 mybatis-plus:
-  type-handlers-package: com.muzhi.minierp.mapper.vault.type
+  type-handlers-package: com.muzhi.minierp.handler.type
   configuration:
     log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
   global-config:

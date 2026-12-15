@@ -11,6 +11,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
+
 /**
  * <p>
  * 销售员档案管理 HTTP 接口。
@@ -57,9 +59,10 @@ public class SalespersonController {
      * 新增独立档案，状态固定初始化为启用。
      */
     @PostMapping("/create")
-    @PreAuthorize("hasAuthority('team-manager:salesperson:create') and (#query == null or !#query.hasConfiguration() or hasAuthority('team-manager:salesperson:update-commission')) and (#query == null or #query.accountBinding == null or hasAuthority('team-manager:salesperson:bind-user'))")
+    @PreAuthorize("hasAuthority('team-manager:salesperson:create') and hasAuthority('team-manager:salesperson:update-commission') and (#query == null or !#query.hasSalaryChange() or hasAuthority('team-manager:salesperson:update-salary')) and (#query == null or #query.accountBinding == null or hasAuthority('team-manager:salesperson:bind-user'))")
     public JsonResult<SalespersonVO> create(@RequestBody SalespersonVO query) {
         this.validateProfile(query);
+        Assert.isNull(query.getCommissionRate(), "team.rate-required", "提成和分配比例不能为空");
         SalespersonVO result = salespersonService.create(query);
         return JsonResult.success(result);
     }
@@ -68,7 +71,7 @@ public class SalespersonController {
      * 保存资料和显式提交的敏感配置，省略的配置保持原值。
      */
     @PostMapping("/update")
-    @PreAuthorize("hasAuthority('team-manager:salesperson:update') and (#query == null or !#query.hasConfiguration() or hasAuthority('team-manager:salesperson:update-commission')) and (#query == null or #query.accountBinding == null or hasAuthority('team-manager:salesperson:bind-user'))")
+    @PreAuthorize("hasAuthority('team-manager:salesperson:update') and (#query == null or !#query.hasConfiguration() or hasAuthority('team-manager:salesperson:update-commission')) and (#query == null or !#query.hasSalaryChange() or hasAuthority('team-manager:salesperson:update-salary')) and (#query == null or #query.accountBinding == null or hasAuthority('team-manager:salesperson:bind-user'))")
     public JsonResult<SalespersonVO> update(@RequestBody SalespersonVO query) {
         this.validateProfile(query);
         TeamProfileValidation.version(query.getId(), query.getVersion());
@@ -141,5 +144,12 @@ public class SalespersonController {
         query.setName(name);
         TeamProfileValidation.account(query.getAccountBinding());
         TeamProfileValidation.configuration(query);
+        BigDecimal salary = query.getBaseSalary();
+        if (salary != null) {
+            boolean invalid = Boolean.TRUE.equals(query.getClearBaseSalary())
+                    || salary.signum() < 0 || salary.stripTrailingZeros().scale() > 2
+                    || salary.precision() - salary.scale() > 18;
+            Assert.isTrue(invalid, "team.salary-invalid", "基本工资须非负，整数最多18位，小数最多2位");
+        }
     }
 }

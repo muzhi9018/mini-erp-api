@@ -43,5 +43,5 @@ public interface IProductService extends IService<Product> {
     /**
      * 检查全部 SKU 零库存后逻辑删除主档，返回新商品版本。
      */
-    Long delete(ProductRequests.VersionedId query);
+    Integer delete(ProductRequests.VersionedId query);
 }

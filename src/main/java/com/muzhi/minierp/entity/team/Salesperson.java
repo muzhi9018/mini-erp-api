@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import com.muzhi.minierp.model.team.TeamProfileSnapshot;
 import io.github.linpeilie.annotations.AutoMapper;
 import lombok.Getter;
@@ -129,6 +130,14 @@ public class Salesperson implements Serializable {
     /**
      * 档案统一版本，新增为 0，资料、状态、三个比例、代理关系或账号绑定变更时由应用校验并递增
      */
+    @Version
     @TableField("version")
-    private Long version;
+    private Integer version;
+
+    /**
+     * 基本工资（CNY），空表示未配置，显式 0 有效，不进入订单快照
+     */
+    @ToString.Exclude
+    @TableField("base_salary")
+    private BigDecimal baseSalary;
 }

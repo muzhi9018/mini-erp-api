@@ -146,6 +146,7 @@ public class ProductSku implements Serializable {
     /**
      * SKU 资料、状态及库存操作共用的行版本，由应用校验并递增，同时递增所属商品统一版本，不作为快照唯一键
      */
+    @Version
     @TableField("version")
-    private Long version;
+    private Integer version;
 }

@@ -1,8 +1,8 @@
 package com.muzhi.minierp.entity.vault;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.muzhi.minierp.handler.VaultJsonTypeHandler;
-import com.muzhi.minierp.handler.VaultUuidTypeHandler;
+import com.muzhi.minierp.handler.type.VaultJsonTypeHandler;
+import com.muzhi.minierp.handler.type.VaultUuidTypeHandler;
 import com.muzhi.minierp.vo.vault.VaultRotationVO;
 import com.muzhi.minierp.vo.vault.VaultRotationStatusVO;
 import io.github.linpeilie.annotations.AutoMapper;

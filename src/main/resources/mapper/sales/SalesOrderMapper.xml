@@ -27,10 +27,14 @@
             FROM order_cost
             WHERE order_id = #{orderId} AND is_deleted = false
             UNION ALL
-            SELECT CONCAT('payment:', id, ':', gmt_modified, ':', amount, ':', status) AS value
+            SELECT CONCAT('payment:', id, ':', version, ':', gmt_modified, ':', amount, ':', status) AS value
             FROM order_payment
             WHERE order_id = #{orderId} AND is_deleted = false
         ) finance_state
+    </select>
+
+    <select id="lockRequest" resultType="int" useCache="false" flushCache="true">
+        SELECT 1 FROM pg_advisory_xact_lock(hashtext(CAST(#{userId} AS text)), hashtext(CAST(#{requestId} AS text)))
     </select>
 
 </mapper>

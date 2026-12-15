@@ -7,7 +7,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.muzhi.minierp.handler.JsonbTypeHandler;
+import com.muzhi.minierp.handler.type.JsonbTypeHandler;
 import com.muzhi.minierp.model.team.TeamProfileSnapshot;
 import lombok.Getter;
 import lombok.Setter;
@@ -88,7 +88,7 @@ public class TeamProfileChange implements Serializable {
      * 本次写入成功后的档案版本，同一档案每个版本仅一条记录，按版本倒序查询历史
      */
     @TableField("profile_version")
-    private Long profileVersion;
+    private Integer profileVersion;
 
     /**
      * 操作类型，参见 {@link com.muzhi.minierp.enums.TeamEnum.Action}
@@ -107,4 +107,10 @@ public class TeamProfileChange implements Serializable {
      */
     @TableField(value = "after_data", typeHandler = JsonbTypeHandler.class)
     private TeamProfileSnapshot afterData;
+
+    /**
+     * 操作时的当前角色编码，历史记录可能为空
+     */
+    @TableField("operator_role_code")
+    private String operatorRoleCode;
 }

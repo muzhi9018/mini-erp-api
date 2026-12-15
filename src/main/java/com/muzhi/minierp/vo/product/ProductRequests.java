@@ -19,25 +19,25 @@ public final class ProductRequests {
     /**
      * 带期望版本的删除参数；商品附属资料使用所属商品版本。
      */
-    public record VersionedId(Long id, Long expectedVersion) {
+    public record VersionedId(Long id, Integer expectedVersion) {
     }
 
     /**
      * SKU 写入结果，同时返回所属商品版本。
      */
-    public record SkuResult(Long skuId, BigDecimal stockQuantity, Long skuVersion, Long productVersion) {
+    public record SkuResult(Long skuId, BigDecimal stockQuantity, Integer skuVersion, Integer productVersion) {
     }
 
     /**
      * 图片保存结果。
      */
-    public record ImagesResult(Long productId, Long productVersion, List<ProductImageVO> images) {
+    public record ImagesResult(Long productId, Integer productVersion, List<ProductImageVO> images) {
     }
 
     /**
      * SKU 图片保存结果，同时返回变更后的 SKU 行版本与商品版本。
      */
-    public record SkuImagesResult(Long skuId, Long skuVersion, Long productVersion, List<ProductImageVO> images) {
+    public record SkuImagesResult(Long skuId, Integer skuVersion, Integer productVersion, List<ProductImageVO> images) {
     }
 
     /**

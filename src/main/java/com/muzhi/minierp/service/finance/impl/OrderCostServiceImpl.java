@@ -12,6 +12,7 @@ import com.muzhi.minierp.enums.OrderEnum;
 import com.muzhi.minierp.mapper.finance.CostItemMapper;
 import com.muzhi.minierp.mapper.finance.OrderCostMapper;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
+import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.finance.IOrderCostService;
 import com.muzhi.minierp.service.sales.ISalesOrderService;
 import com.muzhi.minierp.util.Assert;
@@ -61,9 +62,11 @@ public class OrderCostServiceImpl extends ServiceImpl<OrderCostMapper, OrderCost
     @Override
     @Transactional(rollbackFor = Exception.class)
     public OrderCostVO create(OrderCostVO form) {
+        SecurityUtils.requireFinanceRole();
         SalesOrder order = salesOrderService.lockOrder(form.getOrderId());
         boolean completed = OrderEnum.Status.COMPLETED.getCode().equals(order.getStatus());
-        Assert.isTrue(completed, "order.cost.order-completed", "订单已完结，不能再增加成本");
+        Assert.isTrue(completed || OrderEnum.Status.CANCELLED.getCode().equals(order.getStatus()),
+                "order.closed", "订单已取消或完结，不能执行此操作");
 
         CostItem item = costItemMapper.selectById(form.getCostItemId());
         Assert.isNull(item, "order.cost.item-unavailable", "成本项不存在或已停用");
@@ -73,6 +76,7 @@ public class OrderCostServiceImpl extends ServiceImpl<OrderCostMapper, OrderCost
 
         OrderCost cost = new OrderCost();
         cost.setId(IdWorker.getId());
+        cost.setCreateRoleCode(SecurityUtils.getCurrentUser().getRoleCode());
         cost.setOrderId(order.getId());
         cost.setCostItemId(item.getId());
         cost.setCostItemName(item.getName());

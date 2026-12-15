@@ -73,7 +73,7 @@ public class PaymentAccountServiceImpl extends ServiceImpl<PaymentAccountMapper,
         account.setId(IdWorker.getId());
         this.applyFields(account, form);
         account.setStatus(OrderEnum.ConfigStatus.ENABLED.getCode());
-        account.setVersion(0L);
+        account.setVersion(0);
         account.setIsDeleted(false);
         super.baseMapper.insert(account);
         return BeanConvertUtils.convert(account, PaymentAccountVO.class);
@@ -99,7 +99,7 @@ public class PaymentAccountServiceImpl extends ServiceImpl<PaymentAccountMapper,
         return BeanConvertUtils.convert(this.load(account.getId()), PaymentAccountVO.class);
     }
 
-    private PaymentAccount requireAccount(Long id, Long version) {
+    private PaymentAccount requireAccount(Long id, Integer version) {
         PaymentAccount account = this.load(id);
         boolean conflict = !Objects.equals(account.getVersion(), version);
         Assert.isTrue(conflict, "finance.payment-account.version-conflict", "配置已更新，请重新读取后确认");
@@ -127,7 +127,6 @@ public class PaymentAccountServiceImpl extends ServiceImpl<PaymentAccountMapper,
     private void saveVersioned(PaymentAccount account) {
         LambdaUpdateWrapper<PaymentAccount> update = Wrappers.lambdaUpdate();
         update.eq(PaymentAccount::getId, account.getId());
-        update.eq(PaymentAccount::getVersion, account.getVersion());
         update.set(PaymentAccount::getTitle, account.getTitle());
         update.set(PaymentAccount::getAccountNo, account.getAccountNo());
         update.set(PaymentAccount::getAccountName, account.getAccountName());
@@ -135,8 +134,8 @@ public class PaymentAccountServiceImpl extends ServiceImpl<PaymentAccountMapper,
         update.set(PaymentAccount::getBankName, account.getBankName());
         update.set(PaymentAccount::getBranchName, account.getBranchName());
         update.set(PaymentAccount::getStatus, account.getStatus());
-        update.set(PaymentAccount::getVersion, Math.incrementExact(account.getVersion()));
         PaymentAccount audit = new PaymentAccount();
+        audit.setVersion(account.getVersion());
         int updated = super.baseMapper.update(audit, update);
         Assert.isTrue(updated != 1, "finance.payment-account.version-conflict", "配置已更新，请重新读取后确认");
     }

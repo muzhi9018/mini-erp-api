@@ -7,14 +7,17 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.muzhi.minierp.entity.finance.OrderCompletion;
 import com.muzhi.minierp.entity.finance.OrderCost;
+import com.muzhi.minierp.entity.finance.OrderPayment;
 import com.muzhi.minierp.entity.sales.SalesOrder;
 import com.muzhi.minierp.entity.system.SysUser;
 import com.muzhi.minierp.enums.OrderEnum;
 import com.muzhi.minierp.exception.BusinessException;
 import com.muzhi.minierp.mapper.finance.OrderCompletionMapper;
 import com.muzhi.minierp.mapper.finance.OrderCostMapper;
+import com.muzhi.minierp.mapper.finance.OrderPaymentMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
+import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.finance.IOrderCompletionService;
 import com.muzhi.minierp.service.sales.ISalesOrderService;
 import com.muzhi.minierp.util.Assert;
@@ -43,6 +46,8 @@ public class OrderCompletionServiceImpl extends ServiceImpl<OrderCompletionMappe
 
     private final ISalesOrderService salesOrderService;
 
+    private final OrderPaymentMapper orderPaymentMapper;
+
     private final OrderCostMapper orderCostMapper;
 
     private final SalesOrderMapper salesOrderMapper;
@@ -68,6 +73,7 @@ public class OrderCompletionServiceImpl extends ServiceImpl<OrderCompletionMappe
     @Override
     @Transactional(rollbackFor = Exception.class)
     public OrderCompletionVO preview(OrderCompletionVO form) {
+        SecurityUtils.requireFinanceRole();
         SalesOrder order = salesOrderService.lockOrder(form.getOrderId());
         this.checkCompletable(order);
         return this.evaluate(order, form);
@@ -76,6 +82,7 @@ public class OrderCompletionServiceImpl extends ServiceImpl<OrderCompletionMappe
     @Override
     @Transactional(rollbackFor = Exception.class)
     public OrderCompletionVO complete(OrderCompletionVO form) {
+        SecurityUtils.requireFinanceRole();
         SalesOrder order = salesOrderService.lockOrder(form.getOrderId());
         this.checkCompletable(order);
         LambdaQueryWrapper<OrderCompletion> query = Wrappers.lambdaQuery();
@@ -87,6 +94,9 @@ public class OrderCompletionServiceImpl extends ServiceImpl<OrderCompletionMappe
         boolean changed = !Objects.equals(form.getPreviewVersion(), evaluated.getPreviewVersion());
         Assert.isTrue(changed, "order.completion.preview-changed", "成本或收款已变化，请重新预览并确认完结结果");
         OrderCompletion completion = BeanConvertUtils.convert(evaluated, OrderCompletion.class);
+        String roleCode = SecurityUtils.getCurrentUser().getRoleCode();
+        completion.setCreateRoleCode(roleCode);
+        evaluated.setCreateRoleCode(roleCode);
         completion.setId(IdWorker.getId());
         completion.setIsDeleted(false);
         try {
@@ -99,6 +109,7 @@ public class OrderCompletionServiceImpl extends ServiceImpl<OrderCompletionMappe
         update.eq(SalesOrder::getId, order.getId());
         update.set(SalesOrder::getStatus, OrderEnum.Status.COMPLETED.getCode());
         SalesOrder audit = new SalesOrder();
+        audit.setVersion(order.getVersion());
         int updated = salesOrderMapper.update(audit, update);
         Assert.isTrue(updated != 1, "order.completion.save-failed", "保存完结结果失败，请刷新后确认");
         evaluated.setId(completion.getId());
@@ -113,6 +124,11 @@ public class OrderCompletionServiceImpl extends ServiceImpl<OrderCompletionMappe
     private void checkCompletable(SalesOrder order) {
         boolean pending = OrderEnum.Status.PENDING_COMPLETION.getCode().equals(order.getStatus());
         Assert.isTrue(!pending, "order.completion.not-pending", "只有待完结订单可以执行财务完结");
+        LambdaQueryWrapper<OrderPayment> query = Wrappers.lambdaQuery();
+        query.eq(OrderPayment::getOrderId, order.getId());
+        query.eq(OrderPayment::getStatus, OrderEnum.PaymentStatus.PENDING.getCode());
+        boolean pendingReview = orderPaymentMapper.exists(query);
+        Assert.isTrue(pendingReview, "order.pending-review", "仍有待审核收款，不能完结");
     }
 
     /**

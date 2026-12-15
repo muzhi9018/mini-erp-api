@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -96,8 +97,9 @@ public class QuotationTemplate implements Serializable {
     /**
      * 模板版本，由应用在修改主表及明细时校验并递增
      */
+    @Version
     @TableField("version")
-    private Long version;
+    private Integer version;
 
     /**
      * 可选的整单应付比例，90 表示 9 折

@@ -52,7 +52,7 @@ public class ProductVO extends Product {
     /**
      * 编辑时的期望商品版本
      */
-    private Long expectedVersion;
+    private Integer expectedVersion;
 
     /**
      * 完整图片列表

@@ -31,7 +31,7 @@ public class OrderCompletionController {
      * 读取已保存的完结记录，未完结时返回空数据。
      */
     @GetMapping("/detail")
-    @PreAuthorize("hasAuthority('finance-manager:order-cost:query')")
+    @PreAuthorize("hasAnyAuthority('finance-manager:order-cost:query', 'sales-manager:order:query', 'sales-manager:order:query-all')")
     public JsonResult<OrderCompletionVO> detail(@RequestParam Long orderId) {
         FinanceValidation.id(orderId);
         OrderCompletionVO result = orderCompletionService.detail(orderId);

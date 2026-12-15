@@ -53,4 +53,14 @@
         ORDER BY p.gmt_create DESC, p.id DESC
     </select>
 
+    <select id="selectBeforeCancel" resultType="com.muzhi.minierp.entity.finance.OrderPayment" useCache="false">
+        SELECT order_id, SUM(amount) AS amount
+        FROM order_payment
+        WHERE is_deleted = false AND status_before_void = #{status} AND order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+        GROUP BY order_id
+    </select>
+
 </mapper>

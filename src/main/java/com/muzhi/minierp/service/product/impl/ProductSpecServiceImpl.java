@@ -305,7 +305,7 @@ public class ProductSpecServiceImpl extends ServiceImpl<ProductSpecMapper, Produ
     /**
      * 在当前业务事务内锁定商品并校验客户端确认的商品版本。
      */
-    private Product lockProduct(Long productId, Long expectedVersion) {
+    private Product lockProduct(Long productId, Integer expectedVersion) {
         Product product = productMapper.selectForUpdate(productId);
         Assert.isNull(product, "product.not-found", "商品不存在或已删除");
         boolean versionConflict = !Objects.equals(product.getVersion(), expectedVersion);
@@ -314,18 +314,10 @@ public class ProductSpecServiceImpl extends ServiceImpl<ProductSpecMapper, Produ
     }
 
     /**
-     * 带期望版本原子递增所属商品版本，与当前业务修改一起提交。
+     * 规格或候选值的修改与所属商品版本一起提交。
      */
-    private Long incrementProductVersion(Product product) {
-        LambdaUpdateWrapper<Product> update = Wrappers.lambdaUpdate();
-        update.eq(Product::getId, product.getId());
-        update.eq(Product::getVersion, product.getVersion());
-        Long nextVersion = Math.incrementExact(product.getVersion());
-        update.set(Product::getVersion, nextVersion);
-        Product audit = new Product();
-        int updated = productMapper.update(audit, update);
+    private void incrementProductVersion(Product product) {
+        int updated = productMapper.incrementVersion(product);
         Assert.isTrue(updated != 1, "product.version-conflict", "资料已更新，请重新读取后确认");
-        product.setVersion(nextVersion);
-        return nextVersion;
     }
 }

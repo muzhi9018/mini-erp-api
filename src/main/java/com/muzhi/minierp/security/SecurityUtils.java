@@ -1,5 +1,6 @@
 package com.muzhi.minierp.security;
 
+import com.muzhi.minierp.enums.DefaultRoleEnum;
 import com.muzhi.minierp.enums.HttpStatus;
 import com.muzhi.minierp.model.AgentIdentity;
 import com.muzhi.minierp.model.SalespersonIdentity;
@@ -88,5 +89,30 @@ public final class SecurityUtils {
     public static String passwordSaltAddition(String username, String password) {
         String content = username + "@" + password;
         return  DigestUtils.md5DigestAsHex(content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * 仅读取当前激活的角色，不能合并同一账号的其他角色权限。
+     */
+    public static DefaultRoleEnum currentRole() {
+        UserPrincipal user = SecurityUtils.getCurrentUser();
+        return user == null ? null : DefaultRoleEnum.ofCode(user.getRoleCode());
+    }
+
+    /**
+     * 财务操作还须通过对应接口的操作权限校验。
+     */
+    public static boolean isFinanceRole() {
+        DefaultRoleEnum role = SecurityUtils.currentRole();
+        return role == DefaultRoleEnum.FINANCE || role == DefaultRoleEnum.ADMIN || role == DefaultRoleEnum.SUPER_ADMIN;
+    }
+
+    /**
+     * 拒绝以销售或代理身份执行审核、成本登记和完结。
+     */
+    public static void requireFinanceRole() {
+        if (!SecurityUtils.isFinanceRole()) {
+            throw new AccessDeniedException(HttpStatus.FORBIDDEN.getI18nCode());
+        }
     }
 }

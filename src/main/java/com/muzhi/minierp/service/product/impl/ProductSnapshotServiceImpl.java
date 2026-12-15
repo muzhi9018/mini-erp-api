@@ -60,7 +60,7 @@ public class ProductSnapshotServiceImpl extends ServiceImpl<ProductSnapshotMappe
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
-    public ProductSnapshotVO getOrCreate(Long skuId, Long expectedProductVersion, Long expectedSkuVersion) {
+    public ProductSnapshotVO getOrCreate(Long skuId, Integer expectedProductVersion, Integer expectedSkuVersion) {
         ProductSku source = productSkuMapper.selectById(skuId);
         Assert.isNull(source, "product.sku.not-found", "SKU 不存在或已删除");
         Product product = productMapper.selectForUpdate(source.getProductId());

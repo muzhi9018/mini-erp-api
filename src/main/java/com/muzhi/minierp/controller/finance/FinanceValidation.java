@@ -30,9 +30,9 @@ public final class FinanceValidation {
         Assert.isTrue(id == null || id <= 0, "order.id-invalid", "业务 ID 必须大于 0");
     }
 
-    public static void version(Long id, Long version) {
+    public static void version(Long id, Integer version) {
         FinanceValidation.id(id);
-        Assert.isTrue(version == null || version < 0 || version == Long.MAX_VALUE,
+        Assert.isTrue(version == null || version < 0 || version == Integer.MAX_VALUE,
                 "finance.version-required", "请提交有效的配置版本");
     }
 
@@ -124,19 +124,22 @@ public final class FinanceValidation {
     }
 
     public static void reject(OrderPaymentVO reference) {
-        Assert.isNull(reference, "order.payment.form-required", "请提交审核结果");
-        FinanceValidation.id(reference.getId());
-        Assert.isNull(reference.getId(), "order.payment.id-required", "请指定收款记录");
+        FinanceValidation.review(reference);
         String reason = reference.getRejectReason();
         boolean missing = reason == null || reason.isBlank();
         Assert.isTrue(missing, "order.payment.reject-reason-required", "请填写驳回原因");
         FinanceValidation.text(reason, 512);
     }
 
-    public static void approve(OrderPaymentVO reference) {
+    /**
+     * 通过和驳回均须提交审核时查看的收款版本，避免空版本跳过乐观锁。
+     */
+    public static void review(OrderPaymentVO reference) {
         Assert.isNull(reference, "order.payment.form-required", "请提交审核结果");
         FinanceValidation.id(reference.getId());
-        Assert.isNull(reference.getId(), "order.payment.id-required", "请指定收款记录");
+        Integer version = reference.getVersion();
+        Assert.isTrue(version == null || version < 0 || version == Integer.MAX_VALUE,
+                "order.payment.version-required", "请提交有效的收款版本");
     }
 
     /**

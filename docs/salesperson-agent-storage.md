@@ -5,16 +5,16 @@
 ## 安装
 
 - 新库使用 [schema.sql](sql/schema.sql)。
-- 已有库执行 [20261202_salesperson_agent.sql](sql/20261202_salesperson_agent.sql)，三张目标表必须尚不存在。脚本在一个事务内执行，不修改现有表及数据。
-- 两种方式二选一；不要在已执行完整建表脚本后重复执行增量脚本。
-- 已执行旧版团队建表脚本的库，执行 [20261202_salesperson_agent_remove_request_id.sql](sql/20261202_salesperson_agent_remove_request_id.sql) 删除变更记录的请求标识及其唯一索引。
+- 尚未安装团队表的已有库先执行 [20261202_salesperson_agent.sql](sql/20261202_salesperson_agent.sql)。团队、报价及首版订单表齐备后，按[订单升级说明](order-storage.md#安装)依次执行 [F0 增量脚本](sql/20261215_f0_order_upgrade.sql)和[业务版本迁移](sql/20261215_version_integer.sql)。
+- 使用当前全量建表脚本后不要重复执行增量脚本。工资与角色快照已接入档案接口。
+- 更早版本若仍有 `team_profile_change.request_id` 及其唯一索引，先核对与首版团队脚本的差异。F0 升级不删除这些历史字段或索引。
 
 ## 表及关联
 
 | 表 | 存储内容 | 关键约束 |
 | --- | --- | --- |
 | `agent` | 代理基本资料、状态、可选账号、版本 | `user_id` 全表唯一，允许多份档案不绑定账号 |
-| `salesperson` | 销售员资料、自身提成、当前代理与两项分配、可选账号、版本 | 单列 `agent_id` 表达最多一位代理；关系及两项比例同时有值或同时为空；`user_id` 全表唯一 |
+| `salesperson` | 销售员资料、基本工资、自身提成、当前代理与两项分配、可选账号、版本 | 关联代理与两项比例同时有值或同时为空，账号全表唯一 |
 | `team_profile_change` | 两类档案每次成功操作的前后快照、操作人、时间及版本 | `(profile_type, profile_id, profile_version)` 全表唯一 |
 
 `salesperson.agent_id` 逻辑关联 `agent.id`，两表的 `user_id` 逻辑关联 `sys_user.id`。不建物理外键，不做级联删除；账号删除后保留原账号 ID，展示不可用身份。停用不解除任何绑定，同一账号可分别绑定一份销售员和一份代理档案。首版无档案删除入口；唯一账号绑定不因逻辑删除标记释放，转移账号须先显式解除。
@@ -29,7 +29,9 @@
 
 比例统一采用 `numeric(5,2)`，通过 `CHECK` 限定存储值为 `0～100`，拒绝 `NaN` 与无穷值。Controller 必须在写库前校验原始入参的必填、范围、有限值及最多两位小数，拒绝 `1.001`、负数、超范围等非法输入，不先舍入再校验。PostgreSQL 会先将输入舍入至两位小数，再执行范围约束，因此数据库约束不能替代原始入参校验。两个代理比例独立校验，允许同时为 `60`，不限制其和。
 
-销售员自身提成新增默认 `0`；未关联代理时，`agent_id` 和两项分配比例必须全部为 SQL `NULL`。关联代理时，两项比例必填，允许显式填 `0`，数据库不为缺失配置补零。解除关联必须同时清空三个字段。
+新增销售员必须显式填写 `commission_rate`，允许 0，数据库不提供默认值。无比例配置权限时不能依靠应用补零建档。未关联代理时，`agent_id` 和两项分配比例必须全部为 SQL `NULL`。关联代理时两项比例必填，允许显式填 0。解除关联必须同时清空三个字段。
+
+`base_salary` 为 CNY 基本工资，使用 `numeric(20,2)`，未配置保存 SQL `NULL`，显式 0 有效。应用写入前校验非负、有限及最多两位小数。普通资料更新未提交工资或比例时保留原值，仅具备工资维护权限并明确清空时可置空。修改工资递增档案版本，不写入订单。
 
 Controller 先按统一空白规则规范化并校验姓名，电话最多 64 字符，备注最多 1000 字符。姓名列长度 128，备注列长度 1024，额外 `CHECK` 保留 1000 字符的业务上限；数据库的 `btrim` 仅兜底普通首尾空格，不替代请求边界的完整空白校验。
 
@@ -46,18 +48,18 @@ Controller 先按统一空白规则规范化并校验姓名，电话最多 64 �
 
 `profile_type` 为 `SALESPERSON` 或 `AGENT`，`profile_id` 为对应业务档案 ID；操作分为 `CREATE`、`UPDATE`、`ENABLE`、`DISABLE`。普通资料、账号绑定、比例及代理关系变更统一记为 `UPDATE`，具体差异从前后值得出。新增前值为 SQL `NULL`，后值为 JSON 对象；其余操作前后值均为 JSON 对象。历史以档案版本倒序读取，复用版本唯一索引，不增加重复历史索引。
 
-快照统一使用 `model.team.TeamProfileSnapshot`，包含以下业务字段，代理快照中的销售员专属字段为空：
+F0 接入时需扩展 `model.team.TeamProfileSnapshot` 和写入白名单。代理快照中的销售员专属字段为空，历史快照缺少工资字段时按未配置读取。
 
 | 档案类型 | 快照字段（按数据库命名列示） |
 | --- | --- |
-| `AGENT` | `id`、`name`、`phone`、`status`、`user_id`、`remark`、`version`；四项销售员专属字段为 `null` |
-| `SALESPERSON` | 代理快照的同名字段，以及 `commission_rate`、`agent_id`、`agent_commission_share_rate`、`agent_profit_share_rate` |
+| `AGENT` | `id`、`name`、`phone`、`status`、`user_id`、`remark`、`version` |
+| `SALESPERSON` | 代理快照的同名字段，以及 `base_salary`、`commission_rate`、`agent_id`、`agent_commission_share_rate`、`agent_profit_share_rate` |
 
 `TeamProfileChange.beforeData`、`afterData` 直接声明为 `TeamProfileSnapshot`，通过字段级的 `JsonbTypeHandler` 读写 JSONB，实体开启 `autoResultMap`。JSON 保持下划线字段名，可选字段显式保留 JSON `null`，比例使用 `BigDecimal` 按十进制数保存。已有快照缺失的可选字段读取为空，新增记录的 `before_data` 仍为 SQL `NULL`。代码生成器无法从 JSONB 列推断业务模型，重新生成实体时须保留这两个字段的具体类型、Handler 和 `autoResultMap` 配置。
 
 共用的 `handler.JsonbTypeHandler` 继承 MyBatis-Plus `Fastjson2TypeHandler`，沿用其对象解析和结果读取，通过 `PGobject` 显式指定 PostgreSQL 的 `jsonb` 类型，序列化时保留空值。构造器同时接收 `Class<?>` 和 `Field`，由 MyBatis-Plus 传入字段实际类型，支持 `List<TeamProfileSnapshot>` 等参数化字段；实体属性仍须声明明确的具体类型。实现参考[官方类型处理器文档](https://baomidou.com/guides/type-handler/)及[官方 JSONB 示例](https://github.com/baomidou/mybatis-plus-samples/blob/master/mybatis-plus-sample-jsonb/src/main/java/com/baomidou/mybatisplus/samples/jsonb/entity/JsonbTypeHandler.java)。
 
-操作人、操作时间从记录的 `create_user`、`gmt_create` 读取。禁止序列化整个请求、`SysUser`、密码、令牌或认证资料；JSONB 仅为内部历史存储格式，不作为 HTTP 的无结构入参或原样响应。变更记录仅新增和查询，应用不提供编辑、删除或通用逻辑删除入口。
+操作人、时间和操作时的角色从 `create_user`、`gmt_create`、`operator_role_code` 读取。旧记录不补填当前角色。工资及其前后值独立授权，比例查询权限不包含工资。禁止记录认证信息、直接返回存储 JSON 或修改、删除历史。
 
 数据库仅校验快照为对象，不验证快照白名单、前后值是否匹配实际档案、版本是否连续以及操作是否对应状态变化；这些检查与历史只追加规则由 Service 的写入白名单、事务和访问边界保证，不能将建表通过视为审计能力已实现。
 

@@ -71,12 +71,12 @@ public class ProductOptionVO {
     /**
      * 选品时的商品版本
      */
-    private Long productVersion;
+    private Integer productVersion;
 
     /**
      * 选品时的 SKU 行版本
      */
-    private Long skuVersion;
+    private Integer skuVersion;
 
     /**
      * 当前 SKU 自身的图片列表

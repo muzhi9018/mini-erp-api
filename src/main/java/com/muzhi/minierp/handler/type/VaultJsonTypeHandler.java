@@ -1,4 +1,4 @@
-package com.muzhi.minierp.handler;
+package com.muzhi.minierp.handler.type;
 
 import org.apache.ibatis.type.BaseTypeHandler;
 import org.apache.ibatis.type.JdbcType;

@@ -74,7 +74,7 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
         profile.setRemark(query.getRemark());
         profile.setStatus(TeamEnum.Status.ENABLED.getCode());
         profile.setIsDeleted(false);
-        profile.setVersion(0L);
+        profile.setVersion(0);
 
         this.applyAccount(profile, query.getAccountBinding());
         try {
@@ -139,12 +139,21 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
 
     @Override
     public IPage<SalespersonVO> mySalespeople(Integer pageNum, Integer pageSize, TeamProfileQueryVO query) {
-        AgentIdentity agent = SecurityUtils.getCurrentAgent();
+        UserPrincipal user = SecurityUtils.getCurrentUser();
+        AgentIdentity agent = user.getAgentIdentity();
+        Assert.isNull(agent, "team.agent-not-bound", "当前账号未关联代理档案，请联系管理员绑定");
+        SysUser account = sysUserMapper.selectById(user.getId());
+        boolean unavailable = account == null || !SysUserStatus.isEnabled(account.getStatus());
+        Assert.isTrue(unavailable, "team.current-account-unavailable", "当前账号不可用，无法读取销售员名单");
+        Agent profile = super.baseMapper.selectById(agent.getId());
+        boolean invalid = profile == null || !user.getId().equals(profile.getUserId())
+                || !TeamEnum.Status.ENABLED.getCode().equals(profile.getStatus());
+        Assert.isTrue(invalid, "team.current-agent-unavailable", "当前代理档案不可用，无法读取销售员名单");
         IPage<SalespersonVO> page = new Page<>(pageNum, pageSize);
         return salespersonMapper.mySalespeople(page, agent.getId(), query);
     }
 
-    private Agent requireProfile(Long id, Long version) {
+    private Agent requireProfile(Long id, Integer version) {
         Agent profile = super.baseMapper.selectById(id);
         Assert.isNull(profile, "team.profile-not-found", "档案不存在或已删除");
         Assert.isTrue(!profile.getVersion().equals(version), "team.version-conflict", "档案已被修改，请重新读取后确认");
@@ -161,6 +170,7 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
             LambdaQueryWrapper<SysUser> query = Wrappers.lambdaQuery();
             query.select(SysUser::getId, SysUser::getStatus);
             query.eq(SysUser::getId, userId);
+            query.last("FOR SHARE");
             SysUser user = sysUserMapper.selectOne(query);
             Assert.isTrue(user == null || !SysUserStatus.isEnabled(user.getStatus()),
                     "team.account-unavailable", "关联账号不存在或已停用，请重新选择");
@@ -170,18 +180,16 @@ public class AgentServiceImpl extends ServiceImpl<AgentMapper, Agent> implements
 
     private AgentVO save(Agent profile, TeamProfileSnapshot before, TeamEnum.Action action,
             LambdaUpdateWrapper<Agent> update) {
-        Long nextVersion = Math.incrementExact(before.getVersion());
         update.eq(Agent::getId, profile.getId());
-        update.eq(Agent::getVersion, before.getVersion());
-        update.set(Agent::getVersion, nextVersion);
         Agent audit = new Agent();
+        audit.setVersion(before.getVersion());
         try {
             int updated = super.baseMapper.update(audit, update);
             Assert.isTrue(updated != 1, "team.version-conflict", "档案已被修改，请重新读取后确认");
         } catch (DuplicateKeyException e) {
             throw new BusinessException("team.agent-account-occupied", "账号已关联其他代理档案，请先解除原绑定", e);
         }
-        profile.setVersion(nextVersion);
+        profile.setVersion(audit.getVersion());
         TeamProfileSnapshot after = BeanConvertUtils.convert(profile, TeamProfileSnapshot.class);
         teamProfileChangeService.append(TeamEnum.ProfileType.AGENT, action, before, after);
         AgentVO result = new AgentVO();

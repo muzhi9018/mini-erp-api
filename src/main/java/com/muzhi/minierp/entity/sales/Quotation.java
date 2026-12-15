@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -121,8 +122,9 @@ public class Quotation implements Serializable {
     /**
      * 报价版本
      */
+    @Version
     @TableField("version")
-    private Long version;
+    private Integer version;
 
     /**
      * 本单客户名称
