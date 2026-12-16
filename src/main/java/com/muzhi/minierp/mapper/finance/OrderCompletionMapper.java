@@ -2,6 +2,7 @@ package com.muzhi.minierp.mapper.finance;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.muzhi.minierp.entity.finance.OrderCompletion;
+import org.apache.ibatis.annotations.Param;
 
 /**
  * <p>
@@ -13,4 +14,8 @@ import com.muzhi.minierp.entity.finance.OrderCompletion;
  */
 public interface OrderCompletionMapper extends BaseMapper<OrderCompletion> {
 
+    /**
+     * 在入账事务内锁定订单完结来源，避免重复登记结算收入。
+     */
+    OrderCompletion selectForUpdate(@Param("id") Long id);
 }

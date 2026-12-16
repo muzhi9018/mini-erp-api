@@ -1,6 +1,5 @@
 package com.muzhi.minierp.service.sales;
 
-import com.alibaba.fastjson2.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -12,8 +11,10 @@ import com.muzhi.minierp.enums.DefaultRoleEnum;
 import com.muzhi.minierp.enums.OrderEnum;
 import com.muzhi.minierp.mapper.finance.OrderPaymentAttachmentMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderChangeMapper;
+import com.muzhi.minierp.model.sales.SalesOrderChangeSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.system.IAttachmentService;
+import com.muzhi.minierp.util.BeanConvertUtils;
 import com.muzhi.minierp.vo.finance.OrderPaymentVO;
 import com.muzhi.minierp.vo.sales.SalesOrderChangeVO;
 import com.muzhi.minierp.vo.system.AttachmentVO;
@@ -45,22 +46,21 @@ public class OrderChangeRecorder {
     /**
      * 保留收款当时的账户明细和有序凭证标识。
      */
-    public JSONObject snapshot(OrderPayment payment) {
+    public SalesOrderChangeSnapshot snapshot(OrderPayment payment) {
         LambdaQueryWrapper<OrderPaymentAttachment> query = Wrappers.lambdaQuery();
         query.eq(OrderPaymentAttachment::getPaymentId, payment.getId());
         query.orderByAsc(OrderPaymentAttachment::getSortOrder, OrderPaymentAttachment::getId);
         List<OrderPaymentAttachment> links = attachmentMapper.selectList(query);
         List<Long> ids = links.stream().map(OrderPaymentAttachment::getAttachmentId).toList();
-        JSONObject data = JSONObject.from(payment);
-        data.put("attachmentIds", ids);
-        return data;
+        SalesOrderChangeSnapshot data = BeanConvertUtils.convert(payment, SalesOrderChangeSnapshot.class);
+        return data.asPayment(ids);
     }
 
     /**
      * 收款变更按收款自身版本记录。
      */
-    public void payment(OrderPayment payment, OrderEnum.ChangeAction action, JSONObject before) {
-        JSONObject after = this.snapshot(payment);
+    public void payment(OrderPayment payment, OrderEnum.ChangeAction action, SalesOrderChangeSnapshot before) {
+        SalesOrderChangeSnapshot after = this.snapshot(payment);
         this.append(payment.getOrderId(), OrderEnum.ChangeTarget.PAYMENT, payment.getId(),
                 payment.getVersion(), action, before, after);
     }
@@ -69,7 +69,7 @@ public class OrderChangeRecorder {
      * 订单及商品行共用订单版本，操作人由审计填充器写入。
      */
     public void append(Long orderId, OrderEnum.ChangeTarget target, Long targetId, Integer version,
-            OrderEnum.ChangeAction action, JSONObject before, JSONObject after) {
+            OrderEnum.ChangeAction action, SalesOrderChangeSnapshot before, SalesOrderChangeSnapshot after) {
         SalesOrderChange change = new SalesOrderChange();
         change.setOrderId(orderId);
         change.setTargetType(target.getCode());
@@ -108,31 +108,37 @@ public class OrderChangeRecorder {
     }
 
     private SalesOrderChangeVO view(SalesOrderChange change, List<Long> ids) {
-        JSONObject before = change.getBeforeData();
-        JSONObject after = change.getAfterData();
+        SalesOrderChangeSnapshot before = change.getBeforeData();
+        SalesOrderChangeSnapshot after = change.getAfterData();
         boolean payment = OrderEnum.ChangeTarget.PAYMENT.getCode().equals(change.getTargetType());
         boolean cancel = OrderEnum.ChangeAction.CANCEL.getCode().equals(change.getAction());
         boolean remark = OrderEnum.ChangeAction.UPDATE_REMARK.getCode().equals(change.getAction());
-        OrderPaymentVO previous = payment && before != null ? before.to(OrderPaymentVO.class) : null;
-        OrderPaymentVO current = payment ? after.to(OrderPaymentVO.class) : null;
-        if (previous != null) {
+        OrderPaymentVO previous = payment && before != null
+                ? BeanConvertUtils.convert(before, OrderPaymentVO.class)
+                : null;
+        OrderPaymentVO current = payment && after != null
+                ? BeanConvertUtils.convert(after, OrderPaymentVO.class)
+                : null;
+        if (previous != null && previous.getAttachmentIds() != null) {
             ids.addAll(previous.getAttachmentIds());
         }
-        if (current != null) {
+        if (current != null && current.getAttachmentIds() != null) {
             ids.addAll(current.getAttachmentIds());
         }
         return new SalesOrderChangeVO(
                 change.getId(), change.getOrderId(), change.getTargetType(), change.getTargetId(),
                 change.getTargetVersion(), change.getAction(), change.getCreateUser(),
                 change.getOperatorRoleCode(), change.getGmtCreate(),
-                remark ? before.getString("remark") : null, remark ? after.getString("remark") : null,
-                cancel ? before.getString("status") : null, cancel ? after.getString("cancelReason") : null,
+                remark && before != null ? before.getRemark() : null,
+                remark && after != null ? after.getRemark() : null,
+                cancel && before != null ? before.getStatus() : null,
+                cancel && after != null ? after.getCancelReason() : null,
                 previous, current
         );
     }
 
     private void attach(OrderPaymentVO payment, Map<Long, String> urls) {
-        if (payment == null) {
+        if (payment == null || payment.getAttachmentIds() == null) {
             return;
         }
         List<AttachmentVO> files = new ArrayList<>();

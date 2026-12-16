@@ -1,6 +1,5 @@
 package com.muzhi.minierp.service.sales.impl;
 
-import com.alibaba.fastjson2.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -31,6 +30,7 @@ import com.muzhi.minierp.mapper.team.AgentMapper;
 import com.muzhi.minierp.mapper.team.SalespersonMapper;
 import com.muzhi.minierp.model.SalespersonIdentity;
 import com.muzhi.minierp.model.UserPrincipal;
+import com.muzhi.minierp.model.sales.SalesOrderChangeSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.product.IProductSnapshotService;
 import com.muzhi.minierp.service.sales.ISalesOrderService;
@@ -677,8 +677,8 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         patch.setCancelledAt(OffsetDateTime.now());
         int updated = super.baseMapper.updateById(patch);
         Assert.isTrue(updated != 1, "order.version-conflict", "订单已更新，请刷新后确认");
-        JSONObject before = JSONObject.of("status", order.getStatus());
-        JSONObject after = JSONObject.from(patch);
+        SalesOrderChangeSnapshot before = SalesOrderChangeSnapshot.ofCancelBefore(order.getStatus());
+        SalesOrderChangeSnapshot after = SalesOrderChangeSnapshot.ofCancelAfter(patch);
         changes.append(order.getId(), OrderEnum.ChangeTarget.ORDER, order.getId(), patch.getVersion(),
                 OrderEnum.ChangeAction.CANCEL, before, after);
         this.voidPayments(order.getId());
@@ -693,7 +693,7 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         query.eq(OrderPayment::getOrderId, orderId);
         List<OrderPayment> payments = orderPaymentMapper.selectList(query);
         for (OrderPayment payment : payments) {
-            JSONObject before = changes.snapshot(payment);
+            SalesOrderChangeSnapshot before = changes.snapshot(payment);
             OrderPayment patch = new OrderPayment();
             patch.setId(payment.getId());
             patch.setVersion(payment.getVersion());
@@ -767,8 +767,8 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
 
     private void recordRemark(OrderEnum.ChangeTarget target, Integer version, Long orderId, Long targetId,
             String previous, String current) {
-        JSONObject before = JSONObject.of("remark", previous);
-        JSONObject after = JSONObject.of("remark", current);
+        SalesOrderChangeSnapshot before = SalesOrderChangeSnapshot.ofRemark(previous);
+        SalesOrderChangeSnapshot after = SalesOrderChangeSnapshot.ofRemark(current);
         changes.append(orderId, target, targetId, version, OrderEnum.ChangeAction.UPDATE_REMARK, before, after);
     }
 

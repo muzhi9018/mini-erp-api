@@ -6,6 +6,9 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
+import com.alibaba.fastjson2.annotation.JSONField;
+import com.muzhi.minierp.handler.type.VaultUuidTypeHandler;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -14,6 +17,7 @@ import java.io.Serial;
 import java.io.Serializable;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 /**
  * <p>
@@ -112,13 +116,13 @@ public class FundTransaction implements Serializable {
     private Long originalTransactionId;
 
     /**
-     * PENDING=历史待核对，INCLUDED=已含期初，UNKNOWN=银行结果待核对，FAILED=确认未发生，POSTED=已入账
+     * UNKNOWN=银行结果待核对，FAILED=确认未发生，POSTED=已入账（存量库兼容保留历史状态 PENDING、INCLUDED）
      */
     @TableField("status")
     private String status;
 
     /**
-     * 公司账户 ID，历史待核对时可能未知
+     * 公司账户 ID
      */
     @TableField("account_id")
     private Long accountId;
@@ -130,7 +134,7 @@ public class FundTransaction implements Serializable {
     private Integer accountVersion;
 
     /**
-     * CNY 有符号金额，流入为正、流出为负，零结算保留，未知历史金额留空
+     * CNY 有符号金额，流入为正、流出为负，零结算保留
      */
     @TableField("amount")
     private BigDecimal amount;
@@ -190,13 +194,13 @@ public class FundTransaction implements Serializable {
     private String confirmRoleCode;
 
     /**
-     * 确认已含期初、已入账或未扣款的时间
+     * 确认已入账或未扣款的时间
      */
     @TableField("confirmed_at")
     private OffsetDateTime confirmedAt;
 
     /**
-     * 历史归属依据、待核对或失败原因、期初调整、退款或更正原因
+     * 待核对或失败原因、期初调整、退款或更正原因
      */
     @TableField("reason")
     private String reason;
@@ -210,18 +214,21 @@ public class FundTransaction implements Serializable {
     /**
      * 人工提交幂等键，重试沿用原值
      */
-    @TableField("request_id")
-    private Object requestId;
+    @TableField(value = "request_id", typeHandler = VaultUuidTypeHandler.class)
+    private UUID requestId;
 
     /**
      * 规范化请求内容的 SHA-256 十六进制摘要
      */
+    @JSONField(serialize = false, deserialize = false)
+    @ToString.Exclude
     @TableField("request_hash")
     private String requestHash;
 
     /**
      * 处理待核对记录时的乐观锁版本
      */
+    @Version
     @TableField("version")
     private Integer version;
 }

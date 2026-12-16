@@ -1,6 +1,5 @@
 package com.muzhi.minierp.entity.sales;
 
-import com.alibaba.fastjson2.JSONObject;
 import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
@@ -8,6 +7,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.muzhi.minierp.handler.type.JsonbTypeHandler;
+import com.muzhi.minierp.model.sales.SalesOrderChangeSnapshot;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -111,11 +111,11 @@ public class SalesOrderChange implements Serializable {
      * 操作前业务快照，新增收款时为空
      */
     @TableField(value = "before_data", typeHandler = JsonbTypeHandler.class)
-    private JSONObject beforeData;
+    private SalesOrderChangeSnapshot beforeData;
 
     /**
      * 操作后业务快照，按对象和操作类型分别授权读取
      */
     @TableField(value = "after_data", typeHandler = JsonbTypeHandler.class)
-    private JSONObject afterData;
+    private SalesOrderChangeSnapshot afterData;
 }

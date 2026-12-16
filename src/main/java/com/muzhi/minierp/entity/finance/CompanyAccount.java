@@ -1,6 +1,8 @@
 package com.muzhi.minierp.entity.finance;
 
 import com.baomidou.mybatisplus.annotation.*;
+import com.muzhi.minierp.model.finance.CompanyAccountSnapshot;
+import io.github.linpeilie.annotations.AutoMapper;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -20,6 +22,7 @@ import java.time.OffsetDateTime;
 @Getter
 @Setter
 @ToString
+@AutoMapper(target = CompanyAccountSnapshot.class)
 @TableName("company_account")
 public class CompanyAccount implements Serializable {
 

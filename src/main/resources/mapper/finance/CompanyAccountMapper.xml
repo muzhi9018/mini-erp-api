@@ -2,4 +2,58 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.finance.CompanyAccountMapper">
 
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.finance.CompanyAccount" useCache="false" flushCache="true">
+        SELECT *
+        FROM company_account
+        WHERE id = #{id} AND is_deleted = false
+        FOR UPDATE
+    </select>
+
+    <select id="selectBalances" resultType="com.muzhi.minierp.vo.finance.CompanyAccountBalanceVO" useCache="false">
+        SELECT a.id AS account_id,
+               a.title,
+               a.account_no,
+               a.account_name,
+               a.purpose,
+               a.status,
+               o.id IS NOT NULL AS opened,
+               o.cutoff_at,
+               o.opening_balance,
+               COALESCE(t.balance_after, o.opening_balance) AS book_balance,
+               COALESCE(t.account_sequence, 0) AS account_sequence
+        FROM company_account a
+        LEFT JOIN company_account_opening o
+            ON o.account_id = a.id AND o.is_deleted = false
+        LEFT JOIN LATERAL (
+            SELECT ft.balance_after, ft.account_sequence
+            FROM fund_transaction ft
+            WHERE ft.account_id = a.id AND ft.status = 'POSTED' AND ft.is_deleted = false
+            ORDER BY ft.account_sequence DESC
+            LIMIT 1
+        ) t ON true
+        WHERE a.is_deleted = false
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND a.id IN
+            <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                #{accountId}
+            </foreach>
+        </if>
+        ORDER BY a.title, a.id
+    </select>
+
+    <select id="selectOptions" resultType="com.muzhi.minierp.vo.finance.CompanyAccountVO" useCache="false">
+        SELECT a.*,
+               true AS opened
+        FROM company_account a
+        JOIN company_account_opening o
+            ON o.account_id = a.id AND o.is_deleted = false
+        WHERE a.is_deleted = false
+          AND a.status = 'ENABLED'
+          AND (
+              a.purpose = 'BOTH'
+              OR a.purpose = #{purpose}
+          )
+        ORDER BY a.title, a.id
+    </select>
+
 </mapper>

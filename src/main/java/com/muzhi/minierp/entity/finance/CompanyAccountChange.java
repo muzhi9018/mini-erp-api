@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.muzhi.minierp.handler.type.JsonbTypeHandler;
+import com.muzhi.minierp.model.finance.CompanyAccountSnapshot;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -25,7 +27,7 @@ import java.time.OffsetDateTime;
 @Getter
 @Setter
 @ToString
-@TableName("company_account_change")
+@TableName(value = "company_account_change", autoResultMap = true)
 public class CompanyAccountChange implements Serializable {
 
     @Serial
@@ -89,6 +91,6 @@ public class CompanyAccountChange implements Serializable {
     /**
      * 账户名称、账号、户名、银行、分行、币种、用途、启停及说明快照
      */
-    @TableField("after_data")
-    private Object afterData;
+    @TableField(value = "after_data", typeHandler = JsonbTypeHandler.class)
+    private CompanyAccountSnapshot afterData;
 }

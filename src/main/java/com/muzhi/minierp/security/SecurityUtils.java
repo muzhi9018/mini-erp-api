@@ -108,6 +108,18 @@ public final class SecurityUtils {
     }
 
     /**
+     * 判断当前激活身份是否直接持有指定权限码，不合并账号其他角色。
+     */
+    public static boolean hasAuthority(String authority) {
+        UserPrincipal user = SecurityUtils.getCurrentUser();
+        if (user == null || authority == null) {
+            return false;
+        }
+        return user.getAuthorities().stream()
+                .anyMatch(item -> authority.equals(item.getAuthority()));
+    }
+
+    /**
      * 拒绝以销售或代理身份执行审核、成本登记和完结。
      */
     public static void requireFinanceRole() {

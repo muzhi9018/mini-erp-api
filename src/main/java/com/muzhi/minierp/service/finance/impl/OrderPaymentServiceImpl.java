@@ -1,6 +1,5 @@
 package com.muzhi.minierp.service.finance.impl;
 
-import com.alibaba.fastjson2.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -25,6 +24,7 @@ import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
 import com.muzhi.minierp.model.SalespersonIdentity;
 import com.muzhi.minierp.model.UserPrincipal;
+import com.muzhi.minierp.model.sales.SalesOrderChangeSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.finance.IOrderPaymentService;
 import com.muzhi.minierp.service.sales.ISalesOrderService;
@@ -235,7 +235,7 @@ public class OrderPaymentServiceImpl extends ServiceImpl<OrderPaymentMapper, Ord
         Assert.isNull(payment, "order.payment.not-found", "收款记录不存在或已删除");
         this.checkPending(payment, order);
         this.checkVersion(payment, reference);
-        JSONObject before = changes.snapshot(payment);
+        SalesOrderChangeSnapshot before = changes.snapshot(payment);
 
         LambdaUpdateWrapper<OrderPayment> update = Wrappers.lambdaUpdate();
         update.eq(OrderPayment::getId, payment.getId());
@@ -263,7 +263,7 @@ public class OrderPaymentServiceImpl extends ServiceImpl<OrderPaymentMapper, Ord
         Assert.isNull(payment, "order.payment.not-found", "收款记录不存在或已删除");
         this.checkPending(payment, order);
         this.checkVersion(payment, reference);
-        JSONObject before = changes.snapshot(payment);
+        SalesOrderChangeSnapshot before = changes.snapshot(payment);
 
         LambdaUpdateWrapper<OrderPayment> update = Wrappers.lambdaUpdate();
         update.eq(OrderPayment::getId, payment.getId());
@@ -480,10 +480,10 @@ public class OrderPaymentServiceImpl extends ServiceImpl<OrderPaymentMapper, Ord
         this.checkVersion(payment, form);
         boolean changedCategory = !payment.getCategory().equals(form.getCategory());
         Assert.isTrue(changedCategory, "order.payment.category-invalid", "收款分类不可更改");
-        JSONObject before = changes.snapshot(payment);
+        SalesOrderChangeSnapshot before = changes.snapshot(payment);
 
         List<Long> ids = form.getAttachmentIds();
-        List<Long> retained = before.getList("attachmentIds", Long.class);
+        List<Long> retained = before.getAttachmentIds() == null ? List.of() : before.getAttachmentIds();
         List<Long> added = ids.stream().filter(id -> !retained.contains(id)).toList();
         if (!added.isEmpty()) {
             this.validateVoucherAttachments(added);

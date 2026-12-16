@@ -38,6 +38,11 @@ public enum OssModelEnum {
      */
     ORDER_PAYMENT_VOUCHER("订单收款凭证", "ORDER_PAYMENT_VOUCHER", "order/payment-voucher"),
 
+    /**
+     * 公司资金流水凭证
+     */
+    FUND_TRANSACTION_VOUCHER("公司资金凭证", "FUND_TRANSACTION_VOUCHER", "finance/fund-transaction-voucher"),
+
     ;
 
     /**

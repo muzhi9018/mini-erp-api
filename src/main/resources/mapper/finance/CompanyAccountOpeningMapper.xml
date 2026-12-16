@@ -2,4 +2,43 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.finance.CompanyAccountOpeningMapper">
 
+    <select id="selectPostingState" resultType="com.muzhi.minierp.model.finance.AccountPostingState" useCache="false">
+        SELECT o.id AS opening_id,
+               o.opening_balance,
+               o.cutoff_at,
+               COALESCE(t.account_sequence, 0) AS last_sequence,
+               COALESCE(t.balance_after, o.opening_balance) AS balance
+        FROM company_account_opening o
+        LEFT JOIN LATERAL (
+            SELECT ft.account_sequence, ft.balance_after
+            FROM fund_transaction ft
+            WHERE ft.account_id = o.account_id AND ft.status = 'POSTED' AND ft.is_deleted = false
+            ORDER BY ft.account_sequence DESC
+            LIMIT 1
+        ) t ON true
+        WHERE o.account_id = #{accountId} AND o.is_deleted = false
+    </select>
+
+    <select id="selectReconciliationState" resultType="com.muzhi.minierp.model.finance.AccountReconciliationState" useCache="false">
+        SELECT o.cutoff_at,
+               o.opening_balance,
+               COALESCE(m.max_sequence, 0) AS account_sequence,
+               o.opening_balance + COALESCE((
+                   SELECT SUM(ft.amount)
+                   FROM fund_transaction ft
+                   WHERE ft.account_id = o.account_id
+                     AND ft.status = 'POSTED'
+                     AND ft.is_deleted = false
+                     AND ft.account_sequence &lt;= COALESCE(m.max_sequence, 0)
+                     AND ft.occurred_at &lt;= #{checkedAt}
+               ), 0) AS book_balance
+        FROM company_account_opening o
+        LEFT JOIN LATERAL (
+            SELECT MAX(ft.account_sequence) AS max_sequence
+            FROM fund_transaction ft
+            WHERE ft.account_id = o.account_id AND ft.status = 'POSTED' AND ft.is_deleted = false
+        ) m ON true
+        WHERE o.account_id = #{accountId} AND o.is_deleted = false
+    </select>
+
 </mapper>

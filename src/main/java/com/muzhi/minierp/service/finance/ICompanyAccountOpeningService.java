@@ -1,7 +1,8 @@
 package com.muzhi.minierp.service.finance;
 
-import com.muzhi.minierp.entity.finance.CompanyAccountOpening;
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.muzhi.minierp.entity.finance.CompanyAccountOpening;
+import com.muzhi.minierp.vo.finance.CompanyAccountOpeningVO;
 
 /**
  * <p>
@@ -13,4 +14,13 @@ import com.baomidou.mybatisplus.extension.service.IService;
  */
 public interface ICompanyAccountOpeningService extends IService<CompanyAccountOpening> {
 
+    /**
+     * 读取账户启账信息，未启账时明确返回 opened 为 false。
+     */
+    CompanyAccountOpeningVO detail(Long accountId);
+
+    /**
+     * 确认账户期初余额及启账截止时点，每个账户仅允许一次。
+     */
+    CompanyAccountOpeningVO confirm(CompanyAccountOpeningVO form);
 }

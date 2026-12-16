@@ -6,7 +6,7 @@
 
 - 空库可直接执行 [schema.sql](sql/schema.sql)，也可依次执行 [v1.0.0.sql](sql/v1.0.0.sql)（基础 28 张表）、[v1.1.0.sql](sql/v1.1.0.sql)（F0 新增 27 张 ERP 表）和 [v1.2.0.sql](sql/v1.2.0.sql)（F1 新增 6 张公司资金表）。两种建库方式任选其一。
 - 已有基础 28 张表且 27 张 ERP 表均不存在时，只执行 [v1.1.0.sql](sql/v1.1.0.sql)。该版本已包含 F0 调整和整数版本字段，无需再运行下方迁移脚本。
-- 已具备 F0 表结构的库，升级到 F1 时仅执行 [v1.2.0.sql](sql/v1.2.0.sql)。[公司资金存储约定](company-funds-storage.md)说明历史完结记录与期初的衔接。
+- 已具备 F0 表结构的库，升级到 F1 时仅执行 [v1.2.0.sql](sql/v1.2.0.sql)。[公司资金存储约定](company-funds-storage.md)说明公司账户期初启账与资金流水事务边界。
 
 ### 已安装旧版 ERP 业务表的库
 - 已有库在商品、报价、团队和[首版订单](sql/20261203_order.sql)表齐备后，执行一次 [20261215_f0_order_upgrade.sql](sql/20261215_f0_order_upgrade.sql)。脚本在单个事务内升级，订单流水从 smallint 扩为 integer 涉及表重写，部署时预留锁表时间。

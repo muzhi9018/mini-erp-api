@@ -1,17 +1,26 @@
 package com.muzhi.minierp.controller.finance;
 
+import com.muzhi.minierp.enums.CurrencyEnum;
+import com.muzhi.minierp.enums.FinanceEnum;
 import com.muzhi.minierp.enums.OrderEnum;
 import com.muzhi.minierp.util.Assert;
+import com.muzhi.minierp.vo.finance.CompanyAccountOpeningVO;
+import com.muzhi.minierp.vo.finance.CompanyAccountReconciliationVO;
+import com.muzhi.minierp.vo.finance.CompanyAccountVO;
 import com.muzhi.minierp.vo.finance.CostItemVO;
+import com.muzhi.minierp.vo.finance.FundTransactionVO;
 import com.muzhi.minierp.vo.finance.OrderCompletionVO;
 import com.muzhi.minierp.vo.finance.OrderCostVO;
 import com.muzhi.minierp.vo.finance.OrderPaymentVO;
 import com.muzhi.minierp.vo.finance.PaymentAccountVO;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * <p>
@@ -186,6 +195,244 @@ public final class FinanceValidation {
         String previewVersion = form.getPreviewVersion();
         boolean invalid = previewVersion == null || !previewVersion.matches("[0-9a-f]{32}");
         Assert.isTrue(invalid, "order.completion.preview-required", "请先预览并确认完结结果");
+    }
+
+    /**
+     * 校验公司账户资料，币种固定 CNY，账号和银行代码保留前导零。
+     */
+    public static void companyAccount(CompanyAccountVO form, boolean updating) {
+        Assert.isNull(form, "finance.company-account.form-required", "请提交公司账户资料");
+        if (updating) {
+            FinanceValidation.version(form.getId(), form.getVersion());
+        }
+        FinanceValidation.required(form.getTitle(), 128, "finance.company-account.title-required",
+                "请填写账户名称");
+        FinanceValidation.required(form.getAccountNo(), 64, "finance.company-account.no-required",
+                "请填写公司收款账号");
+        FinanceValidation.required(form.getAccountName(), 128, "finance.company-account.name-required",
+                "请填写开户户名");
+        FinanceValidation.required(form.getBankName(), 128, "finance.company-account.bank-required",
+                "请填写开户银行");
+        FinanceValidation.text(form.getBankCode(), 32);
+        FinanceValidation.text(form.getBranchName(), 128);
+        FinanceValidation.text(form.getRemark(), 1024);
+        FinanceEnum.AccountPurpose purpose = FinanceEnum.AccountPurpose.ofCode(form.getPurpose());
+        Assert.isNull(purpose, "finance.company-account.purpose-invalid",
+                "账户用途必须为仅收款、仅付款或收支两用");
+        boolean currencyInvalid = form.getCurrency() != null
+                && !CurrencyEnum.CNY.getCode().equals(form.getCurrency());
+        Assert.isTrue(currencyInvalid, "finance.company-account.currency-invalid", "公司资金账户币种固定为 CNY");
+    }
+
+    /**
+     * 校验公司账户列表筛选条件。
+     */
+    public static void companyAccountQuery(CompanyAccountVO query) {
+        if (query == null) {
+            return;
+        }
+        if (query.getPurpose() != null) {
+            Assert.isNull(FinanceEnum.AccountPurpose.ofCode(query.getPurpose()),
+                    "finance.company-account.purpose-invalid", "账户用途无效");
+        }
+        if (query.getStatus() != null) {
+            FinanceValidation.status(query.getStatus());
+        }
+        FinanceValidation.text(query.getTitle(), 128);
+        FinanceValidation.text(query.getAccountNo(), 64);
+        FinanceValidation.text(query.getAccountName(), 128);
+        FinanceValidation.text(query.getBankName(), 128);
+    }
+
+    /**
+     * 校验公司账户启停操作。
+     */
+    public static void companyAccountStatus(CompanyAccountVO form) {
+        Assert.isNull(form, "finance.company-account.form-required", "请提交公司账户资料");
+        FinanceValidation.version(form.getId(), form.getVersion());
+        FinanceValidation.status(form.getStatus());
+    }
+
+    /**
+     * 校验期初确认，期初余额允许为零但必须明确填写。
+     */
+    public static void openingConfirm(CompanyAccountOpeningVO form) {
+        Assert.isNull(form, "finance.opening.form-required", "请提交启账信息");
+        FinanceValidation.require(form.getAccountId(), "finance.opening.account-required", "请指定公司账户");
+        Assert.isNull(form.getCutoffAt(), "finance.opening.cutoff-required", "请填写启账截止时点");
+        FinanceValidation.amount(form.getOpeningBalance(), true, "finance.opening.balance-invalid",
+                "期初余额不能为负，最多两位小数");
+        FinanceValidation.text(form.getRemark(), 1024);
+    }
+
+    /**
+     * 校验期初余额留痕调整，调整金额为有符号非零值。
+     */
+    public static void openingAdjust(FundTransactionVO form) {
+        Assert.isNull(form, "finance.fund.form-required", "请提交期初调整信息");
+        FinanceValidation.requestId(form.getRequestId());
+        FinanceValidation.require(form.getAccountId(), "finance.fund.account-required", "请选择公司账户");
+        FinanceValidation.signedNonZeroAmount(form.getAmount(), "finance.fund.amount-nonzero-invalid",
+                "调整金额不能为零，最多两位小数");
+        FinanceValidation.required(form.getReason(), 1024, "finance.fund.reason-required", "请填写调整依据及原因");
+        FinanceValidation.text(form.getRemark(), 1024);
+        FinanceValidation.attachmentIds(form.getAttachmentIds(), false);
+    }
+
+    /**
+     * 校验指定时点余额核对预览参数。
+     */
+    public static void reconciliationPreview(Long accountId, OffsetDateTime checkedAt, BigDecimal bankBalance) {
+        FinanceValidation.require(accountId, "finance.reconciliation.account-required", "请指定公司账户");
+        Assert.isNull(checkedAt, "finance.reconciliation.checked-at-required", "请填写核对时点");
+        if (bankBalance != null) {
+            FinanceValidation.amount(bankBalance, true, "finance.reconciliation.bank-balance-invalid",
+                    "银行余额不能为负，最多两位小数");
+        }
+    }
+
+    /**
+     * 校验保存余额核对记录，必须填写差异原因或核对说明。
+     */
+    public static void reconciliationSave(CompanyAccountReconciliationVO form) {
+        Assert.isNull(form, "finance.reconciliation.form-required", "请提交余额核对信息");
+        FinanceValidation.require(form.getAccountId(), "finance.reconciliation.account-required", "请指定公司账户");
+        Assert.isNull(form.getCheckedAt(), "finance.reconciliation.checked-at-required", "请填写核对时点");
+        FinanceValidation.amount(form.getBankBalance(), true, "finance.reconciliation.bank-balance-invalid",
+                "银行余额不能为负，最多两位小数");
+        FinanceValidation.required(form.getRemark(), 1024, "finance.reconciliation.remark-required",
+                "请填写差异原因或核对说明");
+    }
+
+    /**
+     * 校验余额核对历史查询的账户参数。
+     */
+    public static void reconciliationList(Long accountId) {
+        FinanceValidation.require(accountId, "finance.reconciliation.account-required", "请指定公司账户");
+    }
+
+    /**
+     * 校验正式资金流水列表及统计的共同筛选条件。
+     */
+    public static void fundTransactionQuery(FundTransactionVO query) {
+        if (query == null) {
+            return;
+        }
+        if (query.getTransactionType() != null) {
+            Assert.isNull(FinanceEnum.TransactionType.ofCode(query.getTransactionType()),
+                    "finance.fund.transaction-type-invalid", "资金类型无效");
+        }
+        if (query.getAccountId() != null) {
+            FinanceValidation.require(query.getAccountId(), "finance.fund.id-invalid", "业务 ID 必须大于 0");
+        }
+        FinanceValidation.text(query.getLedgerNumber(), 64);
+        FinanceValidation.text(query.getSourceNumber(), 64);
+        FinanceValidation.text(query.getOrderNumber(), 64);
+        FinanceValidation.text(query.getCounterparty(), 128);
+        LocalDate occurredFrom = query.getOccurredFrom();
+        LocalDate occurredTo = query.getOccurredTo();
+        boolean occurredInvalid = occurredFrom != null && occurredTo != null && occurredFrom.isAfter(occurredTo);
+        Assert.isTrue(occurredInvalid, "finance.fund.date-range-invalid", "实际发生日期范围无效");
+        LocalDate postedFrom = query.getPostedFrom();
+        LocalDate postedTo = query.getPostedTo();
+        boolean postedInvalid = postedFrom != null && postedTo != null && postedFrom.isAfter(postedTo);
+        Assert.isTrue(postedInvalid, "finance.fund.date-range-invalid", "系统入账日期范围无效");
+    }
+
+    /**
+     * 校验真实退款，至少提交一份凭证且退款金额为正数。
+     */
+    public static void refund(FundTransactionVO form) {
+        Assert.isNull(form, "finance.fund.form-required", "请提交退款信息");
+        FinanceValidation.requestId(form.getRequestId());
+        FinanceValidation.require(form.getOriginalTransactionId(), "finance.fund.original-required",
+                "请指定被退款的原资金记录");
+        if (form.getAccountId() != null) {
+            FinanceValidation.require(form.getAccountId(), "finance.fund.id-invalid", "业务 ID 必须大于 0");
+        }
+        FinanceValidation.amount(form.getAmount(), false, "finance.fund.amount-positive-invalid",
+                "退款金额必须大于 0，最多两位小数");
+        FinanceValidation.occurredAt(form.getOccurredAt());
+        FinanceValidation.required(form.getReason(), 1024, "finance.fund.reason-required", "请填写真实退款原因");
+        FinanceValidation.text(form.getRemark(), 1024);
+        FinanceValidation.attachmentIds(form.getAttachmentIds(), true);
+    }
+
+    /**
+     * 校验收账冲正参数。
+     */
+    public static void reverse(FundTransactionVO form) {
+        Assert.isNull(form, "finance.fund.form-required", "请提交冲正信息");
+        FinanceValidation.requestId(form.getRequestId());
+        FinanceValidation.require(form.getOriginalTransactionId(), "finance.fund.original-required",
+                "请指定被更正的原资金记录");
+        FinanceValidation.required(form.getReason(), 1024, "finance.fund.reason-required", "请填写冲正原因");
+        FinanceValidation.text(form.getRemark(), 1024);
+    }
+
+    /**
+     * 校验记账更正重记参数。
+     */
+    public static void correct(FundTransactionVO form) {
+        Assert.isNull(form, "finance.fund.form-required", "请提交更正信息");
+        FinanceValidation.requestId(form.getRequestId());
+        FinanceValidation.require(form.getOriginalTransactionId(), "finance.fund.original-required",
+                "请指定被更正的原资金记录");
+        FinanceValidation.require(form.getAccountId(), "finance.fund.account-required", "请选择公司账户");
+        FinanceValidation.amount(form.getAmount(), false, "finance.fund.amount-positive-invalid",
+                "更正金额必须大于 0，最多两位小数");
+        FinanceValidation.occurredAt(form.getOccurredAt());
+        FinanceValidation.required(form.getReason(), 1024, "finance.fund.reason-required", "请填写更正原因");
+        FinanceValidation.text(form.getRemark(), 1024);
+    }
+
+    /**
+     * 校验资金凭证附件关联请求。
+     */
+    public static void linkAttachments(FundTransactionVO form) {
+        Assert.isNull(form, "finance.fund.form-required", "请提交凭证关联信息");
+        FinanceValidation.require(form.getId(), "finance.fund.transaction-required", "请指定资金记录");
+        FinanceValidation.attachmentIds(form.getAttachmentIds(), true);
+    }
+
+    /**
+     * 校验必填业务 ID。
+     */
+    public static void require(Long id, String code, String message) {
+        boolean missing = id == null || id <= 0;
+        Assert.isTrue(missing, code, message);
+    }
+
+    private static void requestId(UUID requestId) {
+        Assert.isNull(requestId, "finance.fund.request-required", "请提供本次提交的唯一标识");
+    }
+
+    private static void occurredAt(OffsetDateTime occurredAt) {
+        Assert.isNull(occurredAt, "finance.fund.occurred-at-required", "请填写实际发生时间");
+        boolean future = occurredAt.isAfter(OffsetDateTime.now());
+        Assert.isTrue(future, "finance.fund.occurred-at-future", "实际发生时间不能晚于当前时间");
+    }
+
+    private static void signedNonZeroAmount(BigDecimal amount, String code, String message) {
+        Assert.isNull(amount, code, message);
+        boolean invalid = amount.signum() == 0
+                || amount.abs().compareTo(FinanceValidation.amountUpperExclusive()) >= 0
+                || amount.stripTrailingZeros().scale() > 2;
+        Assert.isTrue(invalid, code, message);
+    }
+
+    private static void attachmentIds(List<Long> attachmentIds, boolean required) {
+        if (required) {
+            Assert.isEmpty(attachmentIds, "finance.fund.attachments-required", "请至少提交一份凭证");
+        }
+        if (attachmentIds == null) {
+            return;
+        }
+        Set<Long> distinct = new HashSet<>();
+        for (Long attachmentId : attachmentIds) {
+            boolean invalid = attachmentId == null || attachmentId <= 0 || !distinct.add(attachmentId);
+            Assert.isTrue(invalid, "finance.fund.attachment-invalid", "凭证附件无效或重复");
+        }
     }
 
     /**

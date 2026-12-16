@@ -2,4 +2,120 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.finance.FundTransactionMapper">
 
+    <sql id="basicFilter">
+        <if test="query.ledgerNumber != null and query.ledgerNumber != ''">
+            AND t.ledger_number ILIKE CONCAT('%', #{query.ledgerNumber}, '%')
+        </if>
+        <if test="query.sourceNumber != null and query.sourceNumber != ''">
+            AND t.source_number ILIKE CONCAT('%', #{query.sourceNumber}, '%')
+        </if>
+        <if test="query.orderNumber != null and query.orderNumber != ''">
+            AND EXISTS (
+                SELECT 1
+                FROM sales_order so
+                WHERE so.id = t.order_id
+                  AND so.is_deleted = false
+                  AND so.order_number ILIKE CONCAT('%', #{query.orderNumber}, '%')
+            )
+        </if>
+        <if test="query.accountId != null">
+            AND t.account_id = #{query.accountId}
+        </if>
+        <if test="query.transactionType != null and query.transactionType != ''">
+            AND t.transaction_type = #{query.transactionType}
+        </if>
+        <if test="query.counterparty != null and query.counterparty != ''">
+            AND t.counterparty ILIKE CONCAT('%', #{query.counterparty}, '%')
+        </if>
+        <if test="occurredFrom != null">
+            AND t.occurred_at &gt;= #{occurredFrom}
+        </if>
+        <if test="occurredTo != null">
+            AND t.occurred_at &lt; #{occurredTo}
+        </if>
+        <if test="postedFrom != null">
+            AND t.posted_at &gt;= #{postedFrom}
+        </if>
+        <if test="postedTo != null">
+            AND t.posted_at &lt; #{postedTo}
+        </if>
+    </sql>
+
+    <select id="lockRequest" resultType="int" useCache="false" flushCache="true">
+        SELECT 1 FROM pg_advisory_xact_lock(hashtext(CAST(#{userId} AS text)), hashtext(CAST(#{requestId} AS text)))
+    </select>
+
+    <select id="lockSource" resultType="int" useCache="false" flushCache="true">
+        SELECT 1 FROM pg_advisory_xact_lock(hashtext('fund_source'), hashtext(CONCAT(#{type}, ':', #{sourceId})))
+    </select>
+
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.finance.FundTransaction" useCache="false" flushCache="true">
+        SELECT *
+        FROM fund_transaction
+        WHERE id = #{id} AND is_deleted = false
+        FOR UPDATE
+    </select>
+
+    <select id="selectBySource" resultType="com.muzhi.minierp.entity.finance.FundTransaction" useCache="false">
+        SELECT *
+        FROM fund_transaction
+        WHERE transaction_type = #{type}
+          AND source_id = #{sourceId}
+          AND is_deleted = false
+    </select>
+
+    <select id="selectByOrder" resultType="com.muzhi.minierp.entity.finance.FundTransaction" useCache="false">
+        SELECT *
+        FROM fund_transaction
+        WHERE transaction_type = #{type}
+          AND order_id = #{orderId}
+          AND is_deleted = false
+    </select>
+
+    <select id="selectByRequest" resultType="com.muzhi.minierp.entity.finance.FundTransaction" useCache="false">
+        SELECT *
+        FROM fund_transaction
+        WHERE create_user = #{userId}
+          AND request_id = #{requestId}
+          AND is_deleted = false
+    </select>
+
+    <select id="selectByOriginalAndType" resultType="com.muzhi.minierp.entity.finance.FundTransaction" useCache="false">
+        SELECT *
+        FROM fund_transaction
+        WHERE original_transaction_id = #{originalId}
+          AND transaction_type = #{type}
+          AND is_deleted = false
+    </select>
+
+    <select id="selectRefunds" resultType="com.muzhi.minierp.entity.finance.FundTransaction" useCache="false">
+        SELECT *
+        FROM fund_transaction
+        WHERE original_transaction_id = #{originalId}
+          AND transaction_type = 'REFUND'
+          AND status = 'POSTED'
+          AND is_deleted = false
+        ORDER BY occurred_at, id
+    </select>
+
+    <select id="selectLedgerPage" resultType="com.muzhi.minierp.vo.finance.FundTransactionVO" useCache="false">
+        SELECT t.*
+        FROM fund_transaction t
+        WHERE t.is_deleted = false
+          AND t.status = 'POSTED'
+          <include refid="basicFilter"/>
+        ORDER BY t.posted_at DESC, t.id DESC
+    </select>
+
+    <select id="selectLedgerStat" resultType="com.muzhi.minierp.vo.finance.FundTransactionStatVO" useCache="false">
+        SELECT COALESCE(SUM(CASE WHEN t.amount &gt; 0 THEN t.amount ELSE 0 END), 0) AS income,
+               COALESCE(SUM(CASE WHEN t.amount &lt; 0 THEN -t.amount ELSE 0 END), 0) AS expense,
+               COALESCE(SUM(t.amount), 0) AS net,
+               COUNT(*) AS "count"
+        FROM fund_transaction t
+        WHERE t.is_deleted = false
+          AND t.status = 'POSTED'
+          <include refid="basicFilter"/>
+    </select>
+
 </mapper>
