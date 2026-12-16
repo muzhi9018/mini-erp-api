@@ -195,7 +195,7 @@
 | `GET /orderCost/list?orderId=…` | 订单 ID | `List<OrderCostVO>` | 成本与利润查看 |
 | `POST /orderCost/create` | `orderId`、`costItemId`、`amount`、`occurredAt`、`remark` | 新成本记录 | 订单成本维护 |
 
-成本项名称必填、去除首尾空白，启用范围内不重名；`source` 为 `MANUAL` 或系统 `PURCHASE`。系统采购成本项随建表脚本初始化，不能通过普通配置编辑、停用或删除。停用成本项后不再供新增选择，历史记录保留名称快照。
+成本项名称必填、去除首尾空白，启用范围内不重名；`source` 为 `MANUAL` 或系统 `PURCHASE`。系统采购成本项需在[启用采购归集前初始化](purchase-storage.md#安装与升级)，不能通过普通配置编辑、停用或删除。停用成本项后不再供新增选择，历史记录保留名称快照。
 
 订单成本只能选择启用的人工成本项，金额固定 CNY、大于 0、最多两位小数，同一成本项允许多条记录。`occurredAt` 省略时取当前时间，备注最多 1024 字符。订单已完结后不能增加成本。列表另补 `creatorName` 录入人显示名称。
 

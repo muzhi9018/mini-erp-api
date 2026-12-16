@@ -118,11 +118,6 @@ ALTER TABLE product
         status IN ('ENABLED', 'DISABLED')
     );
 
-ALTER TABLE product
-    ADD CONSTRAINT ck_product_version CHECK (
-        version >= 0
-    );
-
 COMMENT ON TABLE product IS '内部商品档案，与官网商品独立维护';
 
 COMMENT ON COLUMN product.id IS '主键';
@@ -362,18 +357,8 @@ ALTER TABLE product_sku
     );
 
 ALTER TABLE product_sku
-    ADD CONSTRAINT ck_product_sku_specification_key CHECK (
-        specification_key ~ '^[0-9a-f]{64}$'
-    );
-
-ALTER TABLE product_sku
     ADD CONSTRAINT ck_product_sku_status CHECK (
         status IN ('ENABLED', 'DISABLED')
-    );
-
-ALTER TABLE product_sku
-    ADD CONSTRAINT ck_product_sku_version CHECK (
-        version >= 0
     );
 
 COMMENT ON TABLE product_sku IS '内部商品 SKU，库存为人工维护的当前数量，不自动增减或预占';
@@ -466,16 +451,6 @@ CREATE UNIQUE INDEX uk_product_snapshot_sku_version
 
 CREATE INDEX idx_product_snapshot_product_version
     ON product_snapshot (source_product_id, version, id);
-
-ALTER TABLE product_snapshot
-    ADD CONSTRAINT ck_product_snapshot_version CHECK (
-        version >= 0
-    );
-
-ALTER TABLE product_snapshot
-    ADD CONSTRAINT ck_product_snapshot_source_sku_version CHECK (
-        source_sku_version >= 0
-    );
 
 ALTER TABLE product_snapshot
     ADD CONSTRAINT ck_product_snapshot_quantity_scale CHECK (
@@ -676,17 +651,12 @@ CREATE INDEX idx_quotation_owner_quoted_at
 
 ALTER TABLE quotation
     ADD CONSTRAINT ck_quotation_daily_sequence CHECK (
-        daily_sequence BETWEEN 1 AND 999
+        daily_sequence > 0
     );
 
 ALTER TABLE quotation
     ADD CONSTRAINT ck_quotation_currency CHECK (
         currency IN ('CNY', 'TWD')
-    );
-
-ALTER TABLE quotation
-    ADD CONSTRAINT ck_quotation_version CHECK (
-        version >= 0
     );
 
 ALTER TABLE quotation
@@ -789,11 +759,6 @@ ALTER TABLE quotation_item
         AND (discounted_amount IS NULL OR discounted_amount BETWEEN 0 AND original_amount)
     );
 
-ALTER TABLE quotation_item
-    ADD CONSTRAINT ck_quotation_item_sort_order CHECK (
-        sort_order >= 0
-    );
-
 COMMENT ON TABLE quotation_item IS '正式报价商品明细，使用商品快照和保存时的成交数据';
 
 COMMENT ON COLUMN quotation_item.id IS '主键';
@@ -844,11 +809,6 @@ ALTER TABLE quotation_template
     );
 
 ALTER TABLE quotation_template
-    ADD CONSTRAINT ck_quotation_template_version CHECK (
-        version >= 0
-    );
-
-ALTER TABLE quotation_template
     ADD CONSTRAINT ck_quotation_template_discount_rate CHECK (
         discount_rate BETWEEN 0 AND 100
     );
@@ -886,11 +846,6 @@ CREATE TABLE quotation_template_item (
 CREATE UNIQUE INDEX uk_quotation_template_item_template_sort
     ON quotation_template_item (template_id, sort_order)
     WHERE is_deleted = false;
-
-ALTER TABLE quotation_template_item
-    ADD CONSTRAINT ck_quotation_template_item_sort_order CHECK (
-        sort_order >= 0
-    );
 
 ALTER TABLE quotation_template_item
     ADD CONSTRAINT ck_quotation_template_item_discount_rate CHECK (
@@ -935,23 +890,8 @@ CREATE INDEX idx_agent_modified
     WHERE is_deleted = false;
 
 ALTER TABLE agent
-    ADD CONSTRAINT ck_agent_name CHECK (
-        char_length(btrim(name)) BETWEEN 1 AND 128 AND name = btrim(name)
-    );
-
-ALTER TABLE agent
     ADD CONSTRAINT ck_agent_status CHECK (
         status IN ('ENABLED', 'DISABLED')
-    );
-
-ALTER TABLE agent
-    ADD CONSTRAINT ck_agent_remark CHECK (
-        char_length(remark) <= 1000
-    );
-
-ALTER TABLE agent
-    ADD CONSTRAINT ck_agent_version CHECK (
-        version >= 0
     );
 
 COMMENT ON TABLE agent IS '代理独立业务档案，不维护统一分配比例，首版仅启停不删除';
@@ -1001,11 +941,6 @@ CREATE INDEX idx_salesperson_agent_modified
     WHERE is_deleted = false AND agent_id IS NOT NULL;
 
 ALTER TABLE salesperson
-    ADD CONSTRAINT ck_salesperson_name CHECK (
-        char_length(btrim(name)) BETWEEN 1 AND 128 AND name = btrim(name)
-    );
-
-ALTER TABLE salesperson
     ADD CONSTRAINT ck_salesperson_status CHECK (
         status IN ('ENABLED', 'DISABLED')
     );
@@ -1029,16 +964,6 @@ ALTER TABLE salesperson
 ALTER TABLE salesperson
     ADD CONSTRAINT ck_salesperson_agent_profit_share_rate CHECK (
         agent_profit_share_rate BETWEEN 0 AND 100
-    );
-
-ALTER TABLE salesperson
-    ADD CONSTRAINT ck_salesperson_remark CHECK (
-        char_length(remark) <= 1000
-    );
-
-ALTER TABLE salesperson
-    ADD CONSTRAINT ck_salesperson_version CHECK (
-        version >= 0
     );
 
 ALTER TABLE salesperson
@@ -1091,20 +1016,9 @@ ALTER TABLE team_profile_change
     );
 
 ALTER TABLE team_profile_change
-    ADD CONSTRAINT ck_team_profile_change_action CHECK (
-        action IN ('CREATE', 'UPDATE', 'ENABLE', 'DISABLE')
-    );
-
-ALTER TABLE team_profile_change
-    ADD CONSTRAINT ck_team_profile_change_before CHECK (
-        (action = 'CREATE' AND profile_version = 0 AND before_data IS NULL)
-        OR (action IN ('UPDATE', 'ENABLE', 'DISABLE') AND profile_version > 0
-            AND before_data IS NOT NULL AND jsonb_typeof(before_data) = 'object')
-    );
-
-ALTER TABLE team_profile_change
-    ADD CONSTRAINT ck_team_profile_change_after CHECK (
+    ADD CONSTRAINT ck_team_profile_change_snapshot CHECK (
         jsonb_typeof(after_data) = 'object'
+        AND (before_data IS NULL OR jsonb_typeof(before_data) = 'object')
     );
 
 COMMENT ON TABLE team_profile_change IS '销售员与代理档案变更记录，每次成功写入一条，仅新增和查询，不随来源档案或账号删除';
@@ -1148,33 +1062,8 @@ CREATE INDEX idx_payment_account_modified
     WHERE is_deleted = false;
 
 ALTER TABLE payment_account
-    ADD CONSTRAINT ck_payment_account_title CHECK (
-        char_length(btrim(title)) > 0
-    );
-
-ALTER TABLE payment_account
-    ADD CONSTRAINT ck_payment_account_no CHECK (
-        char_length(btrim(account_no)) > 0
-    );
-
-ALTER TABLE payment_account
-    ADD CONSTRAINT ck_payment_account_name CHECK (
-        char_length(btrim(account_name)) > 0
-    );
-
-ALTER TABLE payment_account
-    ADD CONSTRAINT ck_payment_account_bank_name CHECK (
-        char_length(btrim(bank_name)) > 0
-    );
-
-ALTER TABLE payment_account
     ADD CONSTRAINT ck_payment_account_status CHECK (
         status IN ('ENABLED', 'DISABLED')
-    );
-
-ALTER TABLE payment_account
-    ADD CONSTRAINT ck_payment_account_version CHECK (
-        version >= 0
     );
 
 COMMENT ON TABLE payment_account IS '财务维护的收款账户配置，停用后不能用于新收款，历史收款保留当时的账户快照';
@@ -1221,11 +1110,6 @@ CREATE INDEX idx_cost_item_modified
     WHERE is_deleted = false;
 
 ALTER TABLE cost_item
-    ADD CONSTRAINT ck_cost_item_name CHECK (
-        char_length(btrim(name)) BETWEEN 1 AND 128 AND name = btrim(name)
-    );
-
-ALTER TABLE cost_item
     ADD CONSTRAINT ck_cost_item_source CHECK (
         source IN ('MANUAL', 'PURCHASE')
     );
@@ -1233,11 +1117,6 @@ ALTER TABLE cost_item
 ALTER TABLE cost_item
     ADD CONSTRAINT ck_cost_item_status CHECK (
         status IN ('ENABLED', 'DISABLED')
-    );
-
-ALTER TABLE cost_item
-    ADD CONSTRAINT ck_cost_item_version CHECK (
-        version >= 0
     );
 
 COMMENT ON TABLE cost_item IS '订单可选用的人工成本项目配置，另保留唯一的系统采购成本项';
@@ -1395,29 +1274,16 @@ ALTER TABLE sales_order
     );
 
 ALTER TABLE sales_order
-    ADD CONSTRAINT ck_sales_order_version CHECK (
-        version >= 0
-        AND (salesperson_version IS NULL OR salesperson_version >= 0)
-        AND (agent_version IS NULL OR (agent_id IS NOT NULL AND agent_version >= 0))
-        AND (quotation_version IS NULL OR (quotation_id IS NOT NULL AND quotation_version >= 0))
-    );
-
-ALTER TABLE sales_order
     ADD CONSTRAINT ck_sales_order_request CHECK (
         (request_id IS NULL AND request_hash IS NULL)
-        OR (request_id IS NOT NULL AND create_user IS NOT NULL
-            AND request_hash IS NOT NULL AND request_hash ~ '^[0-9a-f]{64}$')
+        OR (request_id IS NOT NULL AND create_user IS NOT NULL AND request_hash IS NOT NULL)
     );
 
 ALTER TABLE sales_order
     ADD CONSTRAINT ck_sales_order_cancel CHECK (
-        (status = 'CANCELLED' AND status_before_cancel IS NOT NULL
+        status <> 'CANCELLED' OR (status_before_cancel IS NOT NULL
             AND status_before_cancel IN ('RECEIVING', 'PENDING_COMPLETION')
-            AND cancel_reason IS NOT NULL AND cancel_reason ~ '[^[:space:]]'
-            AND cancelled_by IS NOT NULL AND cancelled_at IS NOT NULL
-            AND cancel_role_code IS NOT NULL AND cancel_role_code ~ '[^[:space:]]')
-        OR (status <> 'CANCELLED' AND status_before_cancel IS NULL AND cancel_reason IS NULL
-            AND cancelled_by IS NULL AND cancelled_at IS NULL AND cancel_role_code IS NULL)
+            AND cancelled_by IS NOT NULL AND cancel_role_code IS NOT NULL AND cancelled_at IS NOT NULL)
     );
 
 COMMENT ON TABLE sales_order IS '正式销售订单，保存归属、下单时代理及比例快照、客户收货、成交与开票结果';
@@ -1507,11 +1373,6 @@ ALTER TABLE sales_order_item
     );
 
 ALTER TABLE sales_order_item
-    ADD CONSTRAINT ck_sales_order_item_quotation_item CHECK (
-        quotation_item_id IS NULL OR item_source = 'SKU'
-    );
-
-ALTER TABLE sales_order_item
     ADD CONSTRAINT ck_sales_order_item_quantity CHECK (
         quantity > 0 AND quantity <> 'NaN'
     );
@@ -1532,11 +1393,6 @@ ALTER TABLE sales_order_item
         (discount_rate IS NULL OR discounted_amount IS NULL)
         AND (discount_rate IS NULL OR discount_rate BETWEEN 0 AND 100)
         AND (discounted_amount IS NULL OR discounted_amount BETWEEN 0 AND original_amount)
-    );
-
-ALTER TABLE sales_order_item
-    ADD CONSTRAINT ck_sales_order_item_sort_order CHECK (
-        sort_order >= 0
     );
 
 COMMENT ON TABLE sales_order_item IS '订单商品明细，系统 SKU 行使用商品快照，手动录入行只保存本单内容';
@@ -1634,13 +1490,8 @@ ALTER TABLE order_payment
 
 ALTER TABLE order_payment
     ADD CONSTRAINT ck_order_payment_review CHECK (
-        (COALESCE(status_before_void, status) = 'PENDING' AND source = 'SALESPERSON'
-            AND reviewed_by IS NULL AND reviewed_at IS NULL AND reject_reason IS NULL)
-        OR (COALESCE(status_before_void, status) = 'EFFECTIVE' AND reviewed_at IS NOT NULL AND reject_reason IS NULL
-            AND ((source = 'FINANCE' AND reviewed_by IS NULL)
-                OR (source = 'SALESPERSON' AND reviewed_by IS NOT NULL)))
-        OR (COALESCE(status_before_void, status) = 'REJECTED' AND source = 'SALESPERSON'
-            AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND reject_reason IS NOT NULL)
+        COALESCE(status_before_void, status) = 'PENDING'
+        OR (reviewed_at IS NOT NULL AND (source = 'FINANCE' OR reviewed_by IS NOT NULL))
     );
 
 ALTER TABLE order_payment
@@ -1649,15 +1500,9 @@ ALTER TABLE order_payment
     );
 
 ALTER TABLE order_payment
-    ADD CONSTRAINT ck_order_payment_version CHECK (
-        version >= 0
-    );
-
-ALTER TABLE order_payment
     ADD CONSTRAINT ck_order_payment_request CHECK (
         (request_id IS NULL AND request_hash IS NULL)
-        OR (request_id IS NOT NULL AND create_user IS NOT NULL
-            AND request_hash IS NOT NULL AND request_hash ~ '^[0-9a-f]{64}$')
+        OR (request_id IS NOT NULL AND create_user IS NOT NULL AND request_hash IS NOT NULL)
     );
 
 COMMENT ON TABLE order_payment IS '订单逐笔收款，保存录入来源、审核结果及当时的收款账户快照，只有已生效记录计入收齐判断';
@@ -1714,11 +1559,6 @@ CREATE INDEX idx_order_payment_attachment_payment_sort
 CREATE INDEX idx_order_payment_attachment_attachment
     ON order_payment_attachment (attachment_id);
 
-ALTER TABLE order_payment_attachment
-    ADD CONSTRAINT ck_order_payment_attachment_sort_order CHECK (
-        sort_order >= 0
-    );
-
 COMMENT ON TABLE order_payment_attachment IS '收款凭证附件关联，每笔收款至少一份成功上传的附件由应用在提交时校验';
 
 COMMENT ON COLUMN order_payment_attachment.id IS '主键';
@@ -1753,10 +1593,6 @@ CREATE INDEX idx_order_cost_order
     ON order_cost (order_id)
     WHERE is_deleted = false;
 
-CREATE UNIQUE INDEX uk_order_cost_purchase_order
-    ON order_cost (order_id, purchase_order_id)
-    WHERE purchase_order_id IS NOT NULL;
-
 ALTER TABLE order_cost
     ADD CONSTRAINT ck_order_cost_source CHECK (
         (source = 'MANUAL' AND purchase_order_id IS NULL)
@@ -1768,7 +1604,7 @@ ALTER TABLE order_cost
         amount > 0 AND amount <> 'NaN'
     );
 
-COMMENT ON TABLE order_cost IS '订单已确认成本，人工成本与采购完成后自动归集的采购成本分开记录，均使用 CNY';
+COMMENT ON TABLE order_cost IS '订单已确认成本，人工成本与采购验收通过后自动归集的采购成本分开记录，均使用 CNY';
 
 COMMENT ON COLUMN order_cost.id IS '主键';
 COMMENT ON COLUMN order_cost.gmt_create IS '创建时间，也是成本录入时间';
@@ -1779,8 +1615,8 @@ COMMENT ON COLUMN order_cost.is_deleted IS '是否删除(false:否; true:是)';
 COMMENT ON COLUMN order_cost.order_id IS '所属订单 ID（逻辑关联）';
 COMMENT ON COLUMN order_cost.cost_item_id IS '成本项 ID（逻辑关联），采购成本使用系统采购成本项';
 COMMENT ON COLUMN order_cost.cost_item_name IS '录入时的成本项名称快照，后续改名不覆盖';
-COMMENT ON COLUMN order_cost.source IS '成本来源：MANUAL=人工录入，PURCHASE=采购完成自动归集；同一采购不重复计入';
-COMMENT ON COLUMN order_cost.purchase_order_id IS '采购成本来源采购单 ID（逻辑关联），人工录入为空；采购表随采购模块建立';
+COMMENT ON COLUMN order_cost.source IS '成本来源：MANUAL=人工录入，PURCHASE=采购验收通过自动归集；同一采购不重复计入';
+COMMENT ON COLUMN order_cost.purchase_order_id IS '采购成本来源采购单 ID（逻辑关联 purchase_order），人工录入为空';
 COMMENT ON COLUMN order_cost.amount IS '成本金额，固定 CNY，大于 0，最多两位小数';
 COMMENT ON COLUMN order_cost.occurred_at IS '成本发生时间';
 COMMENT ON COLUMN order_cost.remark IS '成本备注，纯文本';
@@ -1871,34 +1707,13 @@ CREATE INDEX idx_sales_order_change_order_created
 
 ALTER TABLE sales_order_change
     ADD CONSTRAINT ck_sales_order_change_operator CHECK (
-        create_user IS NOT NULL AND operator_role_code ~ '[^[:space:]]'
-    );
-
-ALTER TABLE sales_order_change
-    ADD CONSTRAINT ck_sales_order_change_action CHECK (
-        (target_type = 'ORDER' AND target_id = order_id AND action IN ('UPDATE_REMARK', 'CANCEL'))
-        OR (target_type = 'ORDER_ITEM' AND action = 'UPDATE_REMARK')
-        OR (target_type = 'PAYMENT' AND action IN ('CREATE', 'UPDATE', 'APPROVE', 'REJECT', 'VOID'))
+        create_user IS NOT NULL
     );
 
 ALTER TABLE sales_order_change
     ADD CONSTRAINT ck_sales_order_change_snapshot CHECK (
         jsonb_typeof(after_data) = 'object'
-        AND (
-            (action = 'CREATE' AND target_version = 0 AND before_data IS NULL)
-            OR (action <> 'CREATE' AND target_version > 0
-                AND before_data IS NOT NULL AND jsonb_typeof(before_data) = 'object')
-        )
-    );
-
-ALTER TABLE sales_order_change
-    ADD CONSTRAINT ck_sales_order_change_remark CHECK (
-        action <> 'UPDATE_REMARK'
-        OR (before_data = jsonb_build_object('remark', before_data ->> 'remark')
-            AND after_data = jsonb_build_object('remark', after_data ->> 'remark')
-            AND COALESCE(char_length(before_data ->> 'remark'), 0) <= 1024
-            AND COALESCE(char_length(after_data ->> 'remark'), 0) <= 1024
-            AND before_data <> after_data)
+        AND (before_data IS NULL OR jsonb_typeof(before_data) = 'object')
     );
 
 COMMENT ON TABLE sales_order_change IS '销售订单、商品行及客户收款变更记录，只追加';

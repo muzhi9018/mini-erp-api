@@ -4,9 +4,10 @@
 
 ## 安装
 
-- 空库可直接执行 [schema.sql](sql/schema.sql)，也可依次执行 [v1.0.0.sql](sql/v1.0.0.sql)（基础 28 张表）、[v1.1.0.sql](sql/v1.1.0.sql)（F0 新增 27 张 ERP 表）和 [v1.2.0.sql](sql/v1.2.0.sql)（F1 新增 6 张公司资金表）。两种建库方式任选其一。
+- 空库可直接执行 [schema.sql](sql/schema.sql)，也可依次执行 [v1.0.0.sql](sql/v1.0.0.sql)（基础 28 张表）、[v1.1.0.sql](sql/v1.1.0.sql)（F0 新增 27 张 ERP 表）、[v1.2.0.sql](sql/v1.2.0.sql)（F1 新增 6 张公司资金表）和 [v1.3.0.sql](sql/v1.3.0.sql)（F2 新增 13 张采购表）。两种建库方式任选其一。
 - 已有基础 28 张表且 27 张 ERP 表均不存在时，只执行 [v1.1.0.sql](sql/v1.1.0.sql)。该版本已包含 F0 调整和整数版本字段，无需再运行下方迁移脚本。
 - 已具备 F0 表结构的库，升级到 F1 时仅执行 [v1.2.0.sql](sql/v1.2.0.sql)。[公司资金存储约定](company-funds-storage.md)说明公司账户期初启账与资金流水事务边界。
+- 已具备 F1 表结构的库，按[采购存储约定](purchase-storage.md#安装与升级)检查重复采购成本后，仅执行 [v1.3.0.sql](sql/v1.3.0.sql)。
 
 ### 已安装旧版 ERP 业务表的库
 - 已有库在商品、报价、团队和[首版订单](sql/20261203_order.sql)表齐备后，执行一次 [20261215_f0_order_upgrade.sql](sql/20261215_f0_order_upgrade.sql)。脚本在单个事务内升级，订单流水从 smallint 扩为 integer 涉及表重写，部署时预留锁表时间。
@@ -26,11 +27,11 @@
 | `order_payment` | 逐笔收款：分类、金额、收款时间、账户快照、录入来源、审核结果、补正来源 | 金额大于 0；待审核只能来自销售；审核字段与状态成对出现；被补正的记录唯一 |
 | `order_payment_attachment` | 当前凭证附件关联 | 同一收款同一有效附件唯一，至少一份由应用校验 |
 | `sales_order_change` | 订单取消、订单及行备注、收款变更的操作角色和前后快照 | 同一对象每个版本只记录一次，按订单和时间倒序回查 |
-| `order_cost` | 已确认成本：人工成本或采购完成归集的采购成本 | 金额大于 0；采购成本必须带采购单，同一订单同一采购只记一次 |
+| `order_cost` | 已确认成本：人工成本或采购验收通过后归集的采购成本 | 金额大于 0，采购成本必须带采购单，F2 起同一采购全表只记一次 |
 | `order_completion` | 完结结果：售价、不含税 CNY 结算金额、参考汇率来源、采购/其他/总成本、利润 | 每单唯一；成本合计及利润必须与分项一致 |
 
 订单侧只保存逻辑 ID，不建物理外键：
-`salesperson_id`、`agent_id` 关联团队档案，`quotation_id`、`quotation_item_id` 关联报价，`snapshot_id` 关联 `product_snapshot`，`payment_account_id`、`cost_item_id` 关联配置，`purchase_order_id` 预留给后续采购单，`attachment_id` 关联 `attachment`。
+`salesperson_id`、`agent_id` 关联团队档案，`quotation_id`、`quotation_item_id` 关联报价，`snapshot_id` 关联 `product_snapshot`，`payment_account_id`、`cost_item_id` 关联配置，`purchase_order_id` 关联 F2 采购单 `purchase_order`，`attachment_id` 关联 `attachment`。
 
 ## 订单归属与快照
 
@@ -83,7 +84,7 @@
 
 ## 成本与完结
 
-- 人工成本只能选择启用的人工成本项，金额固定 CNY；`cost_item_name` 保存录入时名称。采购完成后按采购单归集一条 `PURCHASE` 成本，`purchase_order_id` 非空，唯一索引阻止同一订单同一采购重复记账。采购单表、采购完成事件及预计金额展示随采购模块建立，本轮不建。
+- 人工成本只能选择启用的人工成本项，金额固定 CNY；`cost_item_name` 保存录入时名称。F2 在关联有效的采购验收通过时归集一条 `PURCHASE` 成本，`purchase_order_id` 非空且全表唯一。归集及完结检查见[采购存储约定](purchase-storage.md#验收核票与订单检查)。
 - 完结时写入唯一 `order_completion`：`order_amount` 为当时总售价，`settlement_amount` 为不含税 CNY 结算金额，`reference_rate_source` 区分手填、推导和不适用。`purchase_cost_amount`、`other_cost_amount`、`total_cost_amount`、`profit_amount` 为确认时快照，数据库校验合计与 `利润 = 结算金额 - 总成本`。
 - 完结成功后订单改为 `COMPLETED`，各入口禁止新增采购关联、成本及收款，也禁止采购回写或待审核款通过。完结失败保留原状态和输入。
 - 完结预览和提交都要在订单锁内确认收齐且没有待审收款。沿用 `selectFinanceVersion`，摘要需纳入收款版本及成本变化，提交时重算并比较，通过后写入 `order_completion.preview_version`。采购前置条件随 F2、F3 接入。
@@ -95,9 +96,9 @@
 - 取消、审核、成本写入和完结共用订单行锁并复核最新状态。数据库只校验单行字段组合及唯一性，操作授权、跨表一致性、版本递增和终态不可恢复由 Service 保证。
 - 列表按创建时间和 ID 倒序，订单号与客户名分别去除首尾空白、忽略大小写，两项同时提供时共同过滤。
 
-## 本轮不包含
+## F0 不包含
 
-- 采购单主档、采购完成回写、采购预计金额和采购权限。
+- 采购单主档、采购验收回写、采购预计金额和采购权限。
 - 客户档案、发货物流、库存扣减、退款、撤销完结、错账冲正及提成计提。
 - 附件类型、大小和数量正式策略；当前沿用项目附件服务现状。
 - F1～F5 的资金账户与流水、独立入账、人员发放和问题赔付。

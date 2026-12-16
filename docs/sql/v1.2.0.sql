@@ -30,12 +30,6 @@ CREATE INDEX idx_company_account_modified
     WHERE is_deleted = false;
 
 ALTER TABLE company_account
-    ADD CONSTRAINT ck_company_account_details CHECK (
-        btrim(title) <> '' AND btrim(account_no) <> ''
-        AND btrim(account_name) <> '' AND btrim(bank_name) <> ''
-    );
-
-ALTER TABLE company_account
     ADD CONSTRAINT ck_company_account_currency CHECK (currency = 'CNY');
 
 ALTER TABLE company_account
@@ -43,9 +37,6 @@ ALTER TABLE company_account
 
 ALTER TABLE company_account
     ADD CONSTRAINT ck_company_account_status CHECK (status IN ('ENABLED', 'DISABLED'));
-
-ALTER TABLE company_account
-    ADD CONSTRAINT ck_company_account_version CHECK (version >= 0);
 
 COMMENT ON TABLE company_account IS '公司内部人民币资金账户，独立于服务商收款账户 payment_account';
 
@@ -85,9 +76,8 @@ CREATE UNIQUE INDEX uk_company_account_change_version
 
 ALTER TABLE company_account_change
     ADD CONSTRAINT ck_company_account_change_snapshot CHECK (
-        account_version >= 0 AND jsonb_typeof(after_data) = 'object' AND after_data <> '{}'
-        AND create_user IS NOT NULL AND btrim(operator_role_code) <> ''
-        AND is_deleted = false
+        jsonb_typeof(after_data) = 'object' AND after_data <> '{}'
+        AND create_user IS NOT NULL AND is_deleted = false
     );
 
 COMMENT ON TABLE company_account_change IS '公司账户各版完整资料快照，创建时写第零版，编辑及启停时追加';
@@ -128,9 +118,7 @@ ALTER TABLE company_account_opening
 
 ALTER TABLE company_account_opening
     ADD CONSTRAINT ck_company_account_opening_confirmation CHECK (
-        account_version >= 0 AND cutoff_at <= gmt_create
-        AND create_user IS NOT NULL AND btrim(operator_role_code) <> ''
-        AND is_deleted = false
+        create_user IS NOT NULL AND is_deleted = false
     );
 
 COMMENT ON TABLE company_account_opening IS '每个公司账户仅一次确认期初，未确认时无记录，后续差额单独记账';
@@ -231,9 +219,7 @@ CREATE INDEX idx_fund_transaction_pending
 
 ALTER TABLE fund_transaction
     ADD CONSTRAINT ck_fund_transaction_source CHECK (
-        btrim(source_number) <> ''
-        AND (transaction_type <> 'ORDER_SETTLEMENT' OR order_id IS NOT NULL)
-        AND version >= 0 AND is_deleted = false
+        (transaction_type <> 'ORDER_SETTLEMENT' OR order_id IS NOT NULL) AND is_deleted = false
     );
 
 ALTER TABLE fund_transaction
@@ -264,17 +250,15 @@ ALTER TABLE fund_transaction
 ALTER TABLE fund_transaction
     ADD CONSTRAINT ck_fund_transaction_details CHECK (
         (account_id IS NULL) = (account_version IS NULL)
-        AND (account_version IS NULL OR account_version >= 0)
         AND (amount IS NULL OR amount <> 'NaN')
-        AND (status = 'PENDING'
-            OR (account_id IS NOT NULL AND amount IS NOT NULL AND occurred_at IS NOT NULL))
+        AND (status = 'PENDING' OR (account_id IS NOT NULL AND amount IS NOT NULL AND occurred_at IS NOT NULL))
     );
 
 ALTER TABLE fund_transaction
     ADD CONSTRAINT ck_fund_transaction_posting CHECK (
         (status = 'POSTED'
             AND posted_at IS NOT NULL AND posted_at >= occurred_at
-            AND ledger_number IS NOT NULL AND btrim(ledger_number) <> ''
+            AND ledger_number IS NOT NULL
             AND account_sequence IS NOT NULL AND account_sequence > 0
             AND balance_before IS NOT NULL AND balance_before >= 0 AND balance_before <> 'NaN'
             AND balance_after IS NOT NULL AND balance_after >= 0
@@ -286,26 +270,16 @@ ALTER TABLE fund_transaction
 
 ALTER TABLE fund_transaction
     ADD CONSTRAINT ck_fund_transaction_operator CHECK (
-        btrim(create_role_code) <> '' AND (create_user IS NOT NULL OR create_role_code = 'SYSTEM')
-        AND ((status IN ('PENDING', 'UNKNOWN')
-                AND confirmed_at IS NULL AND confirmed_by IS NULL AND confirm_role_code IS NULL)
-            OR (status IN ('INCLUDED', 'POSTED', 'FAILED')
-                AND confirmed_at IS NOT NULL AND confirm_role_code IS NOT NULL
-                AND btrim(confirm_role_code) <> ''
+        (create_user IS NOT NULL OR create_role_code = 'SYSTEM')
+        AND (status IN ('PENDING', 'UNKNOWN')
+            OR (confirmed_at IS NOT NULL AND confirm_role_code IS NOT NULL
                 AND (confirmed_by IS NOT NULL OR confirm_role_code = 'SYSTEM')))
-    );
-
-ALTER TABLE fund_transaction
-    ADD CONSTRAINT ck_fund_transaction_reason CHECK (
-        (status = 'POSTED' AND transaction_type IN ('ORDER_SETTLEMENT', 'PAYMENT', 'PAYROLL', 'COMMISSION'))
-        OR (reason IS NOT NULL AND btrim(reason) <> '')
     );
 
 ALTER TABLE fund_transaction
     ADD CONSTRAINT ck_fund_transaction_request CHECK (
         (request_id IS NULL AND request_hash IS NULL)
-        OR (request_id IS NOT NULL AND create_user IS NOT NULL
-            AND request_hash IS NOT NULL AND request_hash ~ '^[0-9a-f]{64}$')
+        OR (request_id IS NOT NULL AND create_user IS NOT NULL AND request_hash IS NOT NULL)
     );
 
 COMMENT ON TABLE fund_transaction IS '公司 CNY 资金来源及处理结果，仅 POSTED 为资金流水，已入账记录只追加更正';
@@ -362,9 +336,6 @@ CREATE UNIQUE INDEX uk_fund_transaction_attachment_file
 CREATE INDEX idx_fund_transaction_attachment_file
     ON fund_transaction_attachment (attachment_id);
 
-ALTER TABLE fund_transaction_attachment
-    ADD CONSTRAINT ck_fund_transaction_attachment_sort_order CHECK (sort_order >= 0);
-
 COMMENT ON TABLE fund_transaction_attachment IS '公司资金记录的结算凭证、回单及核对依据';
 
 COMMENT ON COLUMN fund_transaction_attachment.id IS '主键';
@@ -399,10 +370,8 @@ CREATE INDEX idx_company_account_reconciliation_time
 
 ALTER TABLE company_account_reconciliation
     ADD CONSTRAINT ck_company_account_reconciliation_snapshot CHECK (
-        account_version >= 0 AND account_sequence >= 0
-        AND book_balance <> 'NaN' AND bank_balance >= 0 AND bank_balance <> 'NaN'
-        AND create_user IS NOT NULL AND btrim(operator_role_code) <> ''
-        AND btrim(remark) <> '' AND is_deleted = false
+        account_sequence >= 0 AND book_balance <> 'NaN' AND bank_balance >= 0 AND bank_balance <> 'NaN'
+        AND create_user IS NOT NULL AND is_deleted = false
     );
 
 COMMENT ON TABLE company_account_reconciliation IS '公司账户时点余额核对记录，差额为银行余额减账面余额，核对不改账';

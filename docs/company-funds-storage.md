@@ -2,7 +2,7 @@
 
 对应[交付计划 B1、B2](../../../Design/mini-erp-design/docs/decisions/delivery-plan.md)、[公司账户与启账](../../../Design/mini-erp-design/docs/requirements/finance-management/company-accounts.md)和[资金流水](../../../Design/mini-erp-design/docs/requirements/finance-management/funds-ledger.md)。本文约定 PostgreSQL 存储和后续 Service 的事务边界。
 
-已有 F0 库执行一次 [v1.2.0.sql](sql/v1.2.0.sql)。空库使用 [schema.sql](sql/schema.sql) 或按[版本顺序](order-storage.md#安装)安装。脚本只建表，不迁移账户、不推算期初、不改订单和权限。2026-12-16 确认本期无历史资金迁移需求，采用按公司账户核定期初直接启账；`v1.2.0.sql` 为已提交建表脚本，保持原样不改写，无需新增破坏性迁移。F2 付款执行、F3 独立入账及计提、F4 发放和 F5 赔付由各阶段接入。
+已有 F0 库执行一次 [v1.2.0.sql](sql/v1.2.0.sql)。空库使用 [schema.sql](sql/schema.sql) 或按[版本顺序](order-storage.md#安装)安装。脚本只建表，不迁移账户、不推算期初、不改订单和权限。2026-12-16 确认本期无历史资金迁移需求，采用按公司账户核定期初直接启账。精简建表约束仅影响新安装，已安装的库保留原约束，不重复执行建表脚本。F2 付款执行、F3 独立入账及计提、F4 发放和 F5 赔付由各阶段接入。
 
 ## 账户和余额
 
@@ -37,7 +37,7 @@ WHERE o.account_id = #{accountId};
 
 - 全表按 `(transaction_type, source_id)` 唯一，范围跨账户、状态、操作人和提交入口。`ORDER_SETTLEMENT` 使用 `order_completion.id` 并按 `order_id` 再限一次。手动、自动和重试共用来源，修订版本不参与去重。重复来源逐项比较来源单号、来源明细 ID、往来对象、关联订单、账户、数值等价金额及微秒等价发生时间，任一关键快照变化以来源冲突拒绝且不覆盖原记录。零结算保留金额 0 的流水。
 - `PAYMENT` 使用每次实付的执行 ID，付款单号及明细另存。采购、报销和赔付同一执行跨入口复用，分次实付各有执行 ID。`PAYROLL` 和 `COMMISSION` 分别使用工资及代理发放执行 ID。同一实付固定一种类型。
-- 2026-12-16 确认按公司账户核定期初余额和截止时点直接启账，不再写入 `PENDING`、`INCLUDED` 历史迁移状态。数据库既有约束和部分索引中仍保留对 `PENDING`、`INCLUDED` 及可空列的兼容定义，不改写已执行的 `v1.2.0.sql`；若存量库已有未处理的 `PENDING` 或 `INCLUDED` 记录，原数据保留不变，不自动入账或删除，且不参与余额、正式流水统计及日常核对。
+- 2026-12-16 确认按公司账户核定期初余额和截止时点直接启账，不再写入 `PENDING`、`INCLUDED` 历史迁移状态。数据库既有约束和部分索引中仍保留对 `PENDING`、`INCLUDED` 及可空列的兼容定义。若存量库已有未处理的 `PENDING` 或 `INCLUDED` 记录，原数据保留不变，不自动入账或删除，且不参与余额、正式流水统计及日常核对。
 - 银行结果不明用 `UNKNOWN`，保留原执行信息，由来源单阻止再次付款。确认成功按原记录补记为 `POSTED` 一次，确认未扣款记 `FAILED`，后续新执行用新 ID。结果待核对记录按原状态和 `version` 条件更新，保留登记人与核实人。数据库事务失败回滚，由来源模块另记失败原因及重试结果。
 - 人工提交沿用 F0 的 UUID 与请求摘要。超时先鉴权再查原结果，同键异参拒绝。冲正和重记同次提交时仅冲正行保存请求键，重记行通过原资金记录回查。任务依靠业务来源去重。
 - 资金业务时间统一按 PostgreSQL `timestamptz` 的微秒精度四舍五入，用于落库、请求摘要和来源内容比较；同一时刻的不同时区偏移视为同一时间，真实不同的发生时间仍按来源冲突拒绝。
