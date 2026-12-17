@@ -10,6 +10,7 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.time.OffsetDateTime;
 
@@ -27,8 +28,9 @@ import java.time.OffsetDateTime;
 @TableName("sales_order_completion_attachment")
 public class SalesOrderCompletionAttachment implements Serializable {
 
-    private static final long serialVersionUID = 1L;
-
+    @Serial
+    private static final long serialVersionUID = -4769314855278633886L;
+    
     /**
      * 主键
      */

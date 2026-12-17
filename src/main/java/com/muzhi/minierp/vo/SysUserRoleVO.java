@@ -20,8 +20,8 @@ import java.util.List;
 public class SysUserRoleVO extends SysUserRole {
 
     @Serial
-    private static final long serialVersionUID = 1L;
-
+    private static final long serialVersionUID = 134297820787242495L;
+    
     /**
      * 本次选择的角色 ID 列表，空列表清空可修改的角色
      * 自身原有且权限不低于当前登录角色的角色自动补齐
