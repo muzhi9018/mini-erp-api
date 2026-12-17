@@ -2676,7 +2676,7 @@ CREATE TABLE salesperson (
     user_id                     bigint,
     remark                      varchar(1024),
     version                     integer DEFAULT 0 NOT NULL,
-    base_salary                 numeric(20,2)
+    base_salary                 numeric(20,6)
 );
 
 CREATE UNIQUE INDEX uk_salesperson_user
@@ -2912,10 +2912,10 @@ CREATE TABLE sales_order (
     remark                      varchar(1024),
     payment_method              varchar(16) NOT NULL,
     currency                    varchar(4) NOT NULL,
-    total_amount                numeric(20,2) NOT NULL,
+    total_amount                numeric(20,6) NOT NULL,
     invoice_type                varchar(16) DEFAULT 'NONE' NOT NULL,
     tax_rate                    numeric(5,2),
-    tax_amount                  numeric(20,2) DEFAULT 0 NOT NULL,
+    tax_amount                  numeric(20,6) DEFAULT 0 NOT NULL,
     version                     integer DEFAULT 0 NOT NULL,
     salesperson_version         integer,
     agent_version               integer,
@@ -3099,10 +3099,10 @@ CREATE TABLE sales_order_item (
     unit_name         varchar(32),
     quantity          numeric(20,6) NOT NULL,
     unit_price        numeric(20,6) NOT NULL,
-    original_amount   numeric(20,2) NOT NULL,
+    original_amount   numeric(20,6) NOT NULL,
     discount_rate     numeric(5,2),
-    discounted_amount numeric(20,2),
-    line_amount       numeric(20,2) NOT NULL,
+    discounted_amount numeric(20,6),
+    line_amount       numeric(20,6) NOT NULL,
     remark            varchar(1024),
     sort_order        integer NOT NULL
 );
@@ -3169,7 +3169,7 @@ COMMENT ON COLUMN sales_order_item.line_amount IS '应用行优惠后的整行�
 COMMENT ON COLUMN sales_order_item.remark IS '商品行备注，纯文本';
 COMMENT ON COLUMN sales_order_item.sort_order IS '商品行展示顺序，同值时按主键排序';
 
-CREATE TABLE order_payment (
+CREATE TABLE sales_order_payment (
     id                  bigint NOT NULL PRIMARY KEY,
     gmt_create          timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gmt_modified        timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -3178,7 +3178,7 @@ CREATE TABLE order_payment (
     is_deleted          boolean DEFAULT false NOT NULL,
     order_id            bigint NOT NULL,
     category            varchar(16) NOT NULL,
-    amount              numeric(20,2) NOT NULL,
+    amount              numeric(20,6) NOT NULL,
     paid_at             timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     payment_account_id  bigint NOT NULL,
     account_title       varchar(128) NOT NULL,
@@ -3200,93 +3200,93 @@ CREATE TABLE order_payment (
     request_hash        varchar(64)
 );
 
-CREATE INDEX idx_order_payment_order_status
-    ON order_payment (order_id, status)
+CREATE INDEX idx_sales_order_payment_order_status
+    ON sales_order_payment (order_id, status)
     WHERE is_deleted = false;
 
-CREATE INDEX idx_order_payment_status_created
-    ON order_payment (status, gmt_create DESC, id DESC)
+CREATE INDEX idx_sales_order_payment_status_created
+    ON sales_order_payment (status, gmt_create DESC, id DESC)
     WHERE is_deleted = false;
 
-CREATE UNIQUE INDEX uk_order_payment_previous
-    ON order_payment (previous_payment_id)
+CREATE UNIQUE INDEX uk_sales_order_payment_previous
+    ON sales_order_payment (previous_payment_id)
     WHERE previous_payment_id IS NOT NULL;
 
-CREATE UNIQUE INDEX uk_order_payment_creator_request
-    ON order_payment (create_user, request_id)
+CREATE UNIQUE INDEX uk_sales_order_payment_creator_request
+    ON sales_order_payment (create_user, request_id)
     WHERE request_id IS NOT NULL;
 
-ALTER TABLE order_payment
-    ADD CONSTRAINT ck_order_payment_category CHECK (
+ALTER TABLE sales_order_payment
+    ADD CONSTRAINT ck_sales_order_payment_category CHECK (
         category IN ('DEPOSIT', 'BALANCE', 'FULL', 'CASH_ON_DELIVERY')
     );
 
-ALTER TABLE order_payment
-    ADD CONSTRAINT ck_order_payment_amount CHECK (
+ALTER TABLE sales_order_payment
+    ADD CONSTRAINT ck_sales_order_payment_amount CHECK (
         amount > 0 AND amount <> 'NaN'
     );
 
-ALTER TABLE order_payment
-    ADD CONSTRAINT ck_order_payment_source CHECK (
+ALTER TABLE sales_order_payment
+    ADD CONSTRAINT ck_sales_order_payment_source CHECK (
         source IN ('SALESPERSON', 'FINANCE')
     );
 
-ALTER TABLE order_payment
-    ADD CONSTRAINT ck_order_payment_status CHECK (
+ALTER TABLE sales_order_payment
+    ADD CONSTRAINT ck_sales_order_payment_status CHECK (
         (status IN ('PENDING', 'EFFECTIVE', 'REJECTED') AND status_before_void IS NULL)
         OR (status = 'VOIDED' AND status_before_void IS NOT NULL
             AND status_before_void IN ('PENDING', 'EFFECTIVE', 'REJECTED'))
     );
 
-ALTER TABLE order_payment
-    ADD CONSTRAINT ck_order_payment_review CHECK (
+ALTER TABLE sales_order_payment
+    ADD CONSTRAINT ck_sales_order_payment_review CHECK (
         COALESCE(status_before_void, status) = 'PENDING'
         OR (reviewed_at IS NOT NULL AND (source = 'FINANCE' OR reviewed_by IS NOT NULL))
     );
 
-ALTER TABLE order_payment
-    ADD CONSTRAINT ck_order_payment_previous CHECK (
+ALTER TABLE sales_order_payment
+    ADD CONSTRAINT ck_sales_order_payment_previous CHECK (
         previous_payment_id IS NULL OR previous_payment_id <> id
     );
 
-ALTER TABLE order_payment
-    ADD CONSTRAINT ck_order_payment_request CHECK (
+ALTER TABLE sales_order_payment
+    ADD CONSTRAINT ck_sales_order_payment_request CHECK (
         (request_id IS NULL AND request_hash IS NULL)
         OR (request_id IS NOT NULL AND create_user IS NOT NULL AND request_hash IS NOT NULL)
     );
 
-COMMENT ON TABLE order_payment IS '订单逐笔收款，保存录入来源、审核结果及当时的收款账户快照，只有已生效记录计入收齐判断';
+COMMENT ON TABLE sales_order_payment IS '订单逐笔收款，保存录入来源、审核结果及当时的收款账户快照，只有已生效记录计入收齐判断';
 
-COMMENT ON COLUMN order_payment.id IS '主键';
-COMMENT ON COLUMN order_payment.gmt_create IS '创建时间，也是收款录入时间';
-COMMENT ON COLUMN order_payment.gmt_modified IS '更新时间，审核及补正时由应用维护';
-COMMENT ON COLUMN order_payment.create_user IS '录入人系统用户 ID';
-COMMENT ON COLUMN order_payment.update_user IS '更新者';
-COMMENT ON COLUMN order_payment.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN order_payment.order_id IS '所属订单 ID（逻辑关联）';
-COMMENT ON COLUMN order_payment.category IS '收款分类：DEPOSIT=订金，BALANCE=尾款，FULL=全款，CASH_ON_DELIVERY=货到付款';
-COMMENT ON COLUMN order_payment.amount IS '收款金额，使用订单币种，大于 0，最多两位小数';
-COMMENT ON COLUMN order_payment.paid_at IS '收款业务时间，与录入时间分别记录';
-COMMENT ON COLUMN order_payment.payment_account_id IS '录入时选择的收款账户 ID（逻辑关联），账户改名或停用不改写本快照';
-COMMENT ON COLUMN order_payment.account_title IS '收款账户标题快照';
-COMMENT ON COLUMN order_payment.account_no IS '收款账号快照，保留前导零';
-COMMENT ON COLUMN order_payment.account_name IS '收款账户户名快照';
-COMMENT ON COLUMN order_payment.bank_code IS '收款银行代码快照，可为空';
-COMMENT ON COLUMN order_payment.bank_name IS '收款银行名称快照';
-COMMENT ON COLUMN order_payment.branch_name IS '收款分行名称快照，可为空';
-COMMENT ON COLUMN order_payment.source IS '录入来源：SALESPERSON=销售录入，FINANCE=财务直接录入并生效';
-COMMENT ON COLUMN order_payment.status IS '收款状态：PENDING=待审核，EFFECTIVE=已生效，REJECTED=已驳回，VOIDED=订单取消作废，仅已生效计入收齐判断';
-COMMENT ON COLUMN order_payment.remark IS '收款备注，纯文本';
-COMMENT ON COLUMN order_payment.reviewed_by IS '审核人系统用户 ID，财务直接录入时为空，不伪造人工审核';
-COMMENT ON COLUMN order_payment.reviewed_at IS '审核通过或驳回时间，财务直接录入时为生效时间';
-COMMENT ON COLUMN order_payment.reject_reason IS '驳回原因，仅驳回记录填写';
-COMMENT ON COLUMN order_payment.previous_payment_id IS '被补正的已驳回收款 ID（逻辑关联），补正重新提交为新记录并保留原记录';
-COMMENT ON COLUMN order_payment.version IS '收款版本，修改、审核和作废均递增，审核时核对期望版本';
-COMMENT ON COLUMN order_payment.status_before_void IS '订单取消前的收款状态，作废后保留原审核字段';
-COMMENT ON COLUMN order_payment.request_id IS '原始提交的客户端幂等键，同一创建账号在本表内不得重复使用';
-COMMENT ON COLUMN order_payment.request_hash IS '服务端计算的首次提交内容 SHA-256 十六进制摘要，后续修改不覆盖';
+COMMENT ON COLUMN sales_order_payment.id IS '主键';
+COMMENT ON COLUMN sales_order_payment.gmt_create IS '创建时间，也是收款录入时间';
+COMMENT ON COLUMN sales_order_payment.gmt_modified IS '更新时间，审核及补正时由应用维护';
+COMMENT ON COLUMN sales_order_payment.create_user IS '录入人系统用户 ID';
+COMMENT ON COLUMN sales_order_payment.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_payment.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_payment.order_id IS '所属订单 ID（逻辑关联）';
+COMMENT ON COLUMN sales_order_payment.category IS '收款分类：DEPOSIT=订金，BALANCE=尾款，FULL=全款，CASH_ON_DELIVERY=货到付款';
+COMMENT ON COLUMN sales_order_payment.amount IS '收款金额，使用订单币种，大于 0，最多两位小数';
+COMMENT ON COLUMN sales_order_payment.paid_at IS '收款业务时间，与录入时间分别记录';
+COMMENT ON COLUMN sales_order_payment.payment_account_id IS '录入时选择的收款账户 ID（逻辑关联），账户改名或停用不改写本快照';
+COMMENT ON COLUMN sales_order_payment.account_title IS '收款账户标题快照';
+COMMENT ON COLUMN sales_order_payment.account_no IS '收款账号快照，保留前导零';
+COMMENT ON COLUMN sales_order_payment.account_name IS '收款账户户名快照';
+COMMENT ON COLUMN sales_order_payment.bank_code IS '收款银行代码快照，可为空';
+COMMENT ON COLUMN sales_order_payment.bank_name IS '收款银行名称快照';
+COMMENT ON COLUMN sales_order_payment.branch_name IS '收款分行名称快照，可为空';
+COMMENT ON COLUMN sales_order_payment.source IS '录入来源：SALESPERSON=销售录入，FINANCE=财务直接录入并生效';
+COMMENT ON COLUMN sales_order_payment.status IS '收款状态：PENDING=待审核，EFFECTIVE=已生效，REJECTED=已驳回，VOIDED=订单取消作废，仅已生效计入收齐判断';
+COMMENT ON COLUMN sales_order_payment.remark IS '收款备注，纯文本';
+COMMENT ON COLUMN sales_order_payment.reviewed_by IS '审核人系统用户 ID，财务直接录入时为空，不伪造人工审核';
+COMMENT ON COLUMN sales_order_payment.reviewed_at IS '审核通过或驳回时间，财务直接录入时为生效时间';
+COMMENT ON COLUMN sales_order_payment.reject_reason IS '驳回原因，仅驳回记录填写';
+COMMENT ON COLUMN sales_order_payment.previous_payment_id IS '被补正的已驳回收款 ID（逻辑关联），补正重新提交为新记录并保留原记录';
+COMMENT ON COLUMN sales_order_payment.version IS '收款版本，修改、审核和作废均递增，审核时核对期望版本';
+COMMENT ON COLUMN sales_order_payment.status_before_void IS '订单取消前的收款状态，作废后保留原审核字段';
+COMMENT ON COLUMN sales_order_payment.request_id IS '原始提交的客户端幂等键，同一创建账号在本表内不得重复使用';
+COMMENT ON COLUMN sales_order_payment.request_hash IS '服务端计算的首次提交内容 SHA-256 十六进制摘要，后续修改不覆盖';
 
-CREATE TABLE order_payment_attachment (
+CREATE TABLE sales_order_payment_attachment (
     id            bigint NOT NULL PRIMARY KEY,
     gmt_create    timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gmt_modified  timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -3298,30 +3298,30 @@ CREATE TABLE order_payment_attachment (
     sort_order    integer NOT NULL
 );
 
-CREATE UNIQUE INDEX uk_order_payment_attachment_payment_attachment
-    ON order_payment_attachment (payment_id, attachment_id)
+CREATE UNIQUE INDEX uk_sales_order_payment_attachment_payment_attachment
+    ON sales_order_payment_attachment (payment_id, attachment_id)
     WHERE is_deleted = false;
 
-CREATE INDEX idx_order_payment_attachment_payment_sort
-    ON order_payment_attachment (payment_id, sort_order, id)
+CREATE INDEX idx_sales_order_payment_attachment_payment_sort
+    ON sales_order_payment_attachment (payment_id, sort_order, id)
     WHERE is_deleted = false;
 
-CREATE INDEX idx_order_payment_attachment_attachment
-    ON order_payment_attachment (attachment_id);
+CREATE INDEX idx_sales_order_payment_attachment_attachment
+    ON sales_order_payment_attachment (attachment_id);
 
-COMMENT ON TABLE order_payment_attachment IS '收款凭证附件关联，每笔收款至少一份成功上传的附件由应用在提交时校验';
+COMMENT ON TABLE sales_order_payment_attachment IS '收款凭证附件关联，每笔收款至少一份成功上传的附件由应用在提交时校验';
 
-COMMENT ON COLUMN order_payment_attachment.id IS '主键';
-COMMENT ON COLUMN order_payment_attachment.gmt_create IS '创建时间';
-COMMENT ON COLUMN order_payment_attachment.gmt_modified IS '更新时间';
-COMMENT ON COLUMN order_payment_attachment.create_user IS '创建者';
-COMMENT ON COLUMN order_payment_attachment.update_user IS '更新者';
-COMMENT ON COLUMN order_payment_attachment.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN order_payment_attachment.payment_id IS '所属收款 ID（逻辑关联）';
-COMMENT ON COLUMN order_payment_attachment.attachment_id IS '凭证附件 ID（逻辑关联 attachment.id）';
-COMMENT ON COLUMN order_payment_attachment.sort_order IS '凭证展示顺序，同值时按主键排序';
+COMMENT ON COLUMN sales_order_payment_attachment.id IS '主键';
+COMMENT ON COLUMN sales_order_payment_attachment.gmt_create IS '创建时间';
+COMMENT ON COLUMN sales_order_payment_attachment.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_order_payment_attachment.create_user IS '创建者';
+COMMENT ON COLUMN sales_order_payment_attachment.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_payment_attachment.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_payment_attachment.payment_id IS '所属收款 ID（逻辑关联）';
+COMMENT ON COLUMN sales_order_payment_attachment.attachment_id IS '凭证附件 ID（逻辑关联 attachment.id）';
+COMMENT ON COLUMN sales_order_payment_attachment.sort_order IS '凭证展示顺序，同值时按主键排序';
 
-CREATE TABLE order_cost (
+CREATE TABLE sales_order_cost (
     id                bigint NOT NULL PRIMARY KEY,
     gmt_create        timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gmt_modified      timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -3333,50 +3333,51 @@ CREATE TABLE order_cost (
     cost_item_name    varchar(128) NOT NULL,
     source            varchar(16) NOT NULL,
     purchase_order_id bigint,
-    amount            numeric(20,2) NOT NULL,
+    amount            numeric(20,6) NOT NULL,
     occurred_at       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     remark            varchar(1024),
     create_role_code  varchar(32)
 );
 
-CREATE INDEX idx_order_cost_order
-    ON order_cost (order_id)
+CREATE INDEX idx_sales_order_cost_order
+    ON sales_order_cost (order_id)
     WHERE is_deleted = false;
 
-CREATE UNIQUE INDEX uk_order_cost_purchase_source
-    ON order_cost (purchase_order_id)
+-- 同一采购即使解除销售订单关联，也不能在另一订单再次生成成本。
+CREATE UNIQUE INDEX uk_sales_order_cost_purchase_source
+    ON sales_order_cost (purchase_order_id)
     WHERE purchase_order_id IS NOT NULL;
 
-ALTER TABLE order_cost
-    ADD CONSTRAINT ck_order_cost_source CHECK (
+ALTER TABLE sales_order_cost
+    ADD CONSTRAINT ck_sales_order_cost_source CHECK (
         (source = 'MANUAL' AND purchase_order_id IS NULL)
         OR (source = 'PURCHASE' AND purchase_order_id IS NOT NULL)
     );
 
-ALTER TABLE order_cost
-    ADD CONSTRAINT ck_order_cost_amount CHECK (
+ALTER TABLE sales_order_cost
+    ADD CONSTRAINT ck_sales_order_cost_amount CHECK (
         amount > 0 AND amount <> 'NaN'
     );
 
-COMMENT ON TABLE order_cost IS '订单已确认成本，人工成本与采购验收通过后自动归集的采购成本分开记录，均使用 CNY';
+COMMENT ON TABLE sales_order_cost IS '订单已确认成本，人工成本与采购验收通过后自动归集的采购成本分开记录，均使用 CNY';
 
-COMMENT ON COLUMN order_cost.id IS '主键';
-COMMENT ON COLUMN order_cost.gmt_create IS '创建时间，也是成本录入时间';
-COMMENT ON COLUMN order_cost.gmt_modified IS '更新时间';
-COMMENT ON COLUMN order_cost.create_user IS '录入人系统用户 ID';
-COMMENT ON COLUMN order_cost.update_user IS '更新者';
-COMMENT ON COLUMN order_cost.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN order_cost.order_id IS '所属订单 ID（逻辑关联）';
-COMMENT ON COLUMN order_cost.cost_item_id IS '成本项 ID（逻辑关联），采购成本使用系统采购成本项';
-COMMENT ON COLUMN order_cost.cost_item_name IS '录入时的成本项名称快照，后续改名不覆盖';
-COMMENT ON COLUMN order_cost.source IS '成本来源：MANUAL=人工录入，PURCHASE=采购验收通过自动归集；同一采购不重复计入';
-COMMENT ON COLUMN order_cost.purchase_order_id IS '采购成本来源采购单 ID（逻辑关联 purchase_order），人工录入为空';
-COMMENT ON COLUMN order_cost.amount IS '成本金额，固定 CNY，大于 0，最多两位小数';
-COMMENT ON COLUMN order_cost.occurred_at IS '成本发生时间';
-COMMENT ON COLUMN order_cost.remark IS '成本备注，纯文本';
-COMMENT ON COLUMN order_cost.create_role_code IS '创建时的当前角色编码，历史记录可能为空';
+COMMENT ON COLUMN sales_order_cost.id IS '主键';
+COMMENT ON COLUMN sales_order_cost.gmt_create IS '创建时间，也是成本录入时间';
+COMMENT ON COLUMN sales_order_cost.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_order_cost.create_user IS '录入人系统用户 ID';
+COMMENT ON COLUMN sales_order_cost.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_cost.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_cost.order_id IS '所属订单 ID（逻辑关联）';
+COMMENT ON COLUMN sales_order_cost.cost_item_id IS '成本项 ID（逻辑关联），采购成本使用系统采购成本项';
+COMMENT ON COLUMN sales_order_cost.cost_item_name IS '录入时的成本项名称快照，后续改名不覆盖';
+COMMENT ON COLUMN sales_order_cost.source IS '成本来源：MANUAL=人工录入，PURCHASE=采购验收通过自动归集；同一采购不重复计入';
+COMMENT ON COLUMN sales_order_cost.purchase_order_id IS '采购成本来源采购单 ID（逻辑关联 purchase_order），人工录入为空';
+COMMENT ON COLUMN sales_order_cost.amount IS '成本金额，固定 CNY，大于 0，最多两位小数';
+COMMENT ON COLUMN sales_order_cost.occurred_at IS '成本发生时间';
+COMMENT ON COLUMN sales_order_cost.remark IS '成本备注，纯文本';
+COMMENT ON COLUMN sales_order_cost.create_role_code IS '创建时的当前角色编码，历史记录可能为空';
 
-CREATE TABLE order_completion (
+CREATE TABLE sales_order_completion (
     id                    bigint NOT NULL PRIMARY KEY,
     gmt_create            timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gmt_modified          timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -3384,23 +3385,48 @@ CREATE TABLE order_completion (
     update_user           bigint,
     is_deleted            boolean DEFAULT false NOT NULL,
     order_id              bigint NOT NULL,
-    order_amount          numeric(20,2) NOT NULL,
-    settlement_amount     numeric(20,2) NOT NULL,
+    order_amount          numeric(20,6) NOT NULL,
+    settlement_amount     numeric(20,6) NOT NULL,
     reference_rate        numeric(20,6),
     reference_rate_source varchar(16) NOT NULL,
-    purchase_cost_amount  numeric(20,2) NOT NULL,
-    other_cost_amount     numeric(20,2) NOT NULL,
-    total_cost_amount     numeric(20,2) NOT NULL,
-    profit_amount         numeric(20,2) NOT NULL,
+    purchase_cost_amount  numeric(20,6) NOT NULL,
+    other_cost_amount     numeric(20,6) NOT NULL,
+    total_cost_amount     numeric(20,6) NOT NULL,
+    profit_amount         numeric(20,6) NOT NULL,
     create_role_code      varchar(32),
-    preview_version       varchar(32)
+    preview_version       varchar(32),
+    account_id            bigint,
+    account_version       integer,
+    settled_at            timestamp with time zone,
+    settlement_remark     varchar(1024),
+    auto_post_at          timestamp with time zone,
+    gross_commission      numeric(20,6),
+    agent_commission_share numeric(20,6),
+    agent_profit_share    numeric(20,6),
+    salesperson_amount    numeric(20,6),
+    agent_amount          numeric(21,6),
+    final_profit_amount   numeric(21,6),
+    fund_transaction_id   bigint,
+    version               integer DEFAULT 0 NOT NULL
 );
 
-CREATE UNIQUE INDEX uk_order_completion_order
-    ON order_completion (order_id);
+CREATE UNIQUE INDEX uk_sales_order_completion_order
+    ON sales_order_completion (order_id);
 
-ALTER TABLE order_completion
-    ADD CONSTRAINT ck_order_completion_amounts CHECK (
+CREATE UNIQUE INDEX uk_sales_order_completion_transaction
+    ON sales_order_completion (fund_transaction_id)
+    WHERE fund_transaction_id IS NOT NULL;
+
+CREATE INDEX idx_sales_order_completion_pending
+    ON sales_order_completion (auto_post_at, id)
+    WHERE auto_post_at IS NOT NULL AND fund_transaction_id IS NULL;
+
+CREATE INDEX idx_sales_order_completion_month
+    ON sales_order_completion (gmt_create, id)
+    WHERE auto_post_at IS NOT NULL;
+
+ALTER TABLE sales_order_completion
+    ADD CONSTRAINT ck_sales_order_completion_amounts CHECK (
         order_amount >= 0 AND order_amount <> 'NaN'
         AND settlement_amount >= 0 AND settlement_amount <> 'NaN'
         AND purchase_cost_amount >= 0 AND purchase_cost_amount <> 'NaN'
@@ -3409,32 +3435,71 @@ ALTER TABLE order_completion
         AND profit_amount = settlement_amount - total_cost_amount
     );
 
-ALTER TABLE order_completion
-    ADD CONSTRAINT ck_order_completion_reference_rate CHECK (
+ALTER TABLE sales_order_completion
+    ADD CONSTRAINT ck_sales_order_completion_reference_rate CHECK (
         (reference_rate_source = 'NOT_APPLICABLE' AND reference_rate IS NULL)
         OR (reference_rate_source IN ('MANUAL', 'DERIVED')
             AND reference_rate > 0 AND reference_rate <> 'NaN')
     );
 
-COMMENT ON TABLE order_completion IS '订单财务完结记录，保存结算、参考汇率来源及确认时的成本与利润结果，每单唯一且不可覆盖';
+ALTER TABLE sales_order_completion
+    ADD CONSTRAINT ck_sales_order_completion_settlement CHECK (
+        (auto_post_at IS NULL AND account_id IS NULL AND account_version IS NULL
+            AND settled_at IS NULL AND settlement_remark IS NULL AND fund_transaction_id IS NULL)
+        OR (auto_post_at IS NOT NULL AND account_id IS NOT NULL AND account_version IS NOT NULL
+            AND settled_at IS NOT NULL AND preview_version IS NOT NULL
+            AND create_user IS NOT NULL AND create_role_code IS NOT NULL AND is_deleted = false)
+    );
 
-COMMENT ON COLUMN order_completion.id IS '主键';
-COMMENT ON COLUMN order_completion.gmt_create IS '创建时间，也是财务完结时间';
-COMMENT ON COLUMN order_completion.gmt_modified IS '更新时间';
-COMMENT ON COLUMN order_completion.create_user IS '完结人系统用户 ID';
-COMMENT ON COLUMN order_completion.update_user IS '更新者';
-COMMENT ON COLUMN order_completion.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN order_completion.order_id IS '所属订单 ID（逻辑关联），全表唯一，表示一张订单只能完结一次';
-COMMENT ON COLUMN order_completion.order_amount IS '完结时的订单总售价快照，不含本次另加的税金';
-COMMENT ON COLUMN order_completion.settlement_amount IS '财务填写的不含税 CNY 结算金额，允许 0，不由此反算或覆盖收款';
-COMMENT ON COLUMN order_completion.reference_rate IS '结算参考汇率，方向为 1 单位订单售价币种折合多少 CNY，最多六位小数';
-COMMENT ON COLUMN order_completion.reference_rate_source IS '参考汇率来源：MANUAL=财务填写，DERIVED=按结算金额除以总售价推导，NOT_APPLICABLE=总售价为 0 或无法推导';
-COMMENT ON COLUMN order_completion.purchase_cost_amount IS '完结确认时的采购成本合计，来自各关联采购自动归集的成本';
-COMMENT ON COLUMN order_completion.other_cost_amount IS '完结确认时的非采购来源成本合计';
-COMMENT ON COLUMN order_completion.total_cost_amount IS '完结确认时的全部订单成本，等于采购成本与其他成本之和';
-COMMENT ON COLUMN order_completion.profit_amount IS '订单利润，等于不含税 CNY 结算金额减去全部订单成本，允许为负';
-COMMENT ON COLUMN order_completion.create_role_code IS '创建时的当前角色编码，历史记录可能为空';
-COMMENT ON COLUMN order_completion.preview_version IS '完结时复核的收款和成本版本摘要，历史未知时为空';
+ALTER TABLE sales_order_completion
+    ADD CONSTRAINT ck_sales_order_completion_commission CHECK (
+        (auto_post_at IS NULL AND gross_commission IS NULL AND agent_commission_share IS NULL
+            AND agent_profit_share IS NULL AND salesperson_amount IS NULL
+            AND agent_amount IS NULL AND final_profit_amount IS NULL)
+        OR (auto_post_at IS NOT NULL AND gross_commission IS NOT NULL
+            AND agent_commission_share IS NOT NULL AND agent_profit_share IS NOT NULL
+            AND salesperson_amount IS NOT NULL AND agent_amount IS NOT NULL AND final_profit_amount IS NOT NULL
+            AND gross_commission >= 0 AND gross_commission <> 'NaN'
+            AND agent_commission_share BETWEEN 0 AND gross_commission
+            AND agent_profit_share >= 0 AND agent_profit_share <> 'NaN'
+            AND (profit_amount > 0 OR (gross_commission = 0 AND agent_profit_share = 0))
+            AND salesperson_amount = round(gross_commission - agent_commission_share, 2)
+            AND agent_amount = round(agent_commission_share + agent_profit_share, 2)
+            AND final_profit_amount = profit_amount - salesperson_amount - agent_amount)
+    );
+
+COMMENT ON TABLE sales_order_completion IS '每单唯一的财务完结记录，待入账时保存预览，入账后冻结结算、成本、计提和最终利润';
+
+COMMENT ON COLUMN sales_order_completion.id IS '主键';
+COMMENT ON COLUMN sales_order_completion.gmt_create IS '创建时间，也是财务完结时间';
+COMMENT ON COLUMN sales_order_completion.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_order_completion.create_user IS '完结人系统用户 ID';
+COMMENT ON COLUMN sales_order_completion.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_completion.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_completion.order_id IS '所属订单 ID（逻辑关联），全表唯一，表示一张订单只能完结一次';
+COMMENT ON COLUMN sales_order_completion.order_amount IS '完结时的订单总售价快照，不含本次另加的税金';
+COMMENT ON COLUMN sales_order_completion.settlement_amount IS '服务商实际 CNY 结算金额，允许 0，收入和利润共用，不另拆税';
+COMMENT ON COLUMN sales_order_completion.reference_rate IS '结算参考汇率，方向为 1 单位订单售价币种折合多少 CNY，最多六位小数';
+COMMENT ON COLUMN sales_order_completion.reference_rate_source IS '参考汇率来源：MANUAL=财务填写，DERIVED=按结算金额除以总售价推导，NOT_APPLICABLE=总售价为 0 或无法推导';
+COMMENT ON COLUMN sales_order_completion.purchase_cost_amount IS '完结确认时的采购成本合计，来自各关联采购自动归集的成本';
+COMMENT ON COLUMN sales_order_completion.other_cost_amount IS '完结确认时的非采购来源成本合计';
+COMMENT ON COLUMN sales_order_completion.total_cost_amount IS '完结确认时的全部订单成本，等于采购成本与其他成本之和';
+COMMENT ON COLUMN sales_order_completion.profit_amount IS '提成前利润 P，等于结算金额减全部确认成本，允许为负';
+COMMENT ON COLUMN sales_order_completion.create_role_code IS '创建时的当前角色编码，历史记录可能为空';
+COMMENT ON COLUMN sales_order_completion.preview_version IS '最近确认的收款、采购和成本等来源版本摘要，历史未知时为空';
+COMMENT ON COLUMN sales_order_completion.account_id IS '公司入账账户 ID，关联 company_account';
+COMMENT ON COLUMN sales_order_completion.account_version IS '选择公司账户时的资料版本，关联 company_account_change';
+COMMENT ON COLUMN sales_order_completion.settled_at IS '服务商实际结算时间，对应收入流水发生时间';
+COMMENT ON COLUMN sales_order_completion.settlement_remark IS '结算依据说明';
+COMMENT ON COLUMN sales_order_completion.auto_post_at IS '原完结时间满 10 个自然日的计划入账时间，修订不重置，旧完结记录为空';
+COMMENT ON COLUMN sales_order_completion.gross_commission IS '销售原始提成 S，CNY 六位小数';
+COMMENT ON COLUMN sales_order_completion.agent_commission_share IS '代理从销售提成转分的 A1，CNY 六位小数，无代理为 0';
+COMMENT ON COLUMN sales_order_completion.agent_profit_share IS '代理从公司利润分配的 A2，CNY 六位小数，无代理为 0';
+COMMENT ON COLUMN sales_order_completion.salesperson_amount IS '销售净提成，S 减 A1 后四舍五入到分';
+COMMENT ON COLUMN sales_order_completion.agent_amount IS '代理佣金，A1 加 A2 后四舍五入到分';
+COMMENT ON COLUMN sales_order_completion.final_profit_amount IS '公司最终利润，P 减销售净提成和代理佣金，允许为负';
+COMMENT ON COLUMN sales_order_completion.fund_transaction_id IS '入账成功时关联唯一 ORDER_SETTLEMENT 收入流水，待入账及旧完结记录为空';
+COMMENT ON COLUMN sales_order_completion.version IS '完结记录乐观锁版本，修订和成功入账时递增，入账后冻结';
 
 CREATE TABLE sales_order_change (
     id                 bigint NOT NULL PRIMARY KEY,
@@ -3470,7 +3535,12 @@ ALTER TABLE sales_order_change
         AND (before_data IS NULL OR jsonb_typeof(before_data) = 'object')
     );
 
-COMMENT ON TABLE sales_order_change IS '销售订单、商品行及客户收款变更记录，只追加';
+ALTER TABLE sales_order_change
+    ADD CONSTRAINT ck_sales_order_change_completion CHECK (
+        target_type <> 'COMPLETION' OR (before_data IS NOT NULL AND is_deleted = false)
+    );
+
+COMMENT ON TABLE sales_order_change IS '销售订单、商品行、客户收款及完结修订记录，只追加';
 
 COMMENT ON COLUMN sales_order_change.id IS '主键';
 COMMENT ON COLUMN sales_order_change.gmt_create IS '创建时间';
@@ -3479,10 +3549,10 @@ COMMENT ON COLUMN sales_order_change.create_user IS '创建者';
 COMMENT ON COLUMN sales_order_change.update_user IS '更新者';
 COMMENT ON COLUMN sales_order_change.is_deleted IS '是否删除(false:否; true:是)';
 COMMENT ON COLUMN sales_order_change.order_id IS '所属订单 ID（逻辑关联 sales_order）';
-COMMENT ON COLUMN sales_order_change.target_type IS '变更对象：ORDER=订单，ORDER_ITEM=商品行，PAYMENT=客户收款';
-COMMENT ON COLUMN sales_order_change.target_id IS '对应订单、商品行或收款记录的主键';
-COMMENT ON COLUMN sales_order_change.target_version IS '变更后版本，订单和商品行使用订单版本，收款使用收款版本';
-COMMENT ON COLUMN sales_order_change.action IS '操作：UPDATE_REMARK=修改备注，CANCEL=取消订单，CREATE=登记收款或补正，UPDATE=修改收款，APPROVE=通过，REJECT=驳回，VOID=作废收款';
+COMMENT ON COLUMN sales_order_change.target_type IS '变更对象：ORDER=订单，ORDER_ITEM=商品行，PAYMENT=客户收款，COMPLETION=完结记录';
+COMMENT ON COLUMN sales_order_change.target_id IS '变更对象主键';
+COMMENT ON COLUMN sales_order_change.target_version IS '变更后版本，商品行使用订单版本，其他对象使用自身版本';
+COMMENT ON COLUMN sales_order_change.action IS '操作：UPDATE_REMARK=修改备注，CANCEL=取消订单，CREATE=登记收款或补正，UPDATE=修改收款，APPROVE=通过，REJECT=驳回，VOID=作废收款，REVISE=入账前修订';
 COMMENT ON COLUMN sales_order_change.operator_role_code IS '操作时的当前角色编码';
 COMMENT ON COLUMN sales_order_change.before_data IS '操作前业务快照，新增收款时为空';
 COMMENT ON COLUMN sales_order_change.after_data IS '操作后业务快照，按对象和操作类型分别授权读取';
@@ -3586,7 +3656,7 @@ CREATE TABLE company_account_opening (
     account_id         bigint NOT NULL,
     account_version    integer NOT NULL,
     cutoff_at          timestamp with time zone NOT NULL,
-    opening_balance    numeric(20,2) NOT NULL,
+    opening_balance    numeric(20,6) NOT NULL,
     operator_role_code varchar(32) NOT NULL,
     remark             varchar(1024)
 );
@@ -3631,18 +3701,18 @@ CREATE TABLE fund_transaction (
     source_number           varchar(64) NOT NULL,
     source_detail_id        bigint,
     order_id                bigint,
-    counterparty            varchar(128),
+    counterparty            varchar(256),
     original_transaction_id bigint,
     status                  varchar(16) NOT NULL,
     account_id              bigint,
     account_version         integer,
-    amount                  numeric(20,2),
+    amount                  numeric(20,6),
     occurred_at             timestamp with time zone,
     posted_at               timestamp with time zone,
     ledger_number           varchar(64),
     account_sequence        bigint,
-    balance_before          numeric(20,2),
-    balance_after           numeric(20,2),
+    balance_before          numeric(20,6),
+    balance_after           numeric(20,6),
     create_role_code        varchar(32) NOT NULL,
     confirmed_by            bigint,
     confirm_role_code       varchar(32),
@@ -3842,8 +3912,8 @@ CREATE TABLE company_account_reconciliation (
     account_version    integer NOT NULL,
     checked_at         timestamp with time zone NOT NULL,
     account_sequence   bigint NOT NULL,
-    book_balance       numeric(20,2) NOT NULL,
-    bank_balance       numeric(20,2) NOT NULL,
+    book_balance       numeric(20,6) NOT NULL,
+    bank_balance       numeric(20,6) NOT NULL,
     operator_role_code varchar(32) NOT NULL,
     remark             varchar(1024) NOT NULL
 );
@@ -3874,7 +3944,7 @@ COMMENT ON COLUMN company_account_reconciliation.bank_balance IS '核对时点�
 COMMENT ON COLUMN company_account_reconciliation.operator_role_code IS '核对时的当前角色编码';
 COMMENT ON COLUMN company_account_reconciliation.remark IS '差异原因及处理说明';
 
--- F2 采购至付款（13 张）
+-- F2 采购至付款（12 张）
 CREATE TABLE supplier (
     id            bigint NOT NULL PRIMARY KEY,
     gmt_create    timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -3967,7 +4037,7 @@ ALTER TABLE purchase_order
         OR (purchase_number IS NOT NULL AND number_date IS NOT NULL AND daily_sequence IS NOT NULL AND daily_sequence > 0)
     );
 
-COMMENT ON TABLE purchase_order IS '采购单，创建者即实际采购人，审批资料按版保存';
+COMMENT ON TABLE purchase_order IS '采购单，创建者即实际采购人，供应商应付取批准版本全额，核销按关联付款实付净额汇总';
 
 COMMENT ON COLUMN purchase_order.id IS '主键';
 COMMENT ON COLUMN purchase_order.gmt_create IS '创建时间';
@@ -3985,7 +4055,7 @@ COMMENT ON COLUMN purchase_order.cancelled_at IS '取消时间，非空即终止
 COMMENT ON COLUMN purchase_order.cancel_reason IS '取消原因';
 COMMENT ON COLUMN purchase_order.version IS '乐观锁版本';
 
-CREATE TABLE purchase_revision (
+CREATE TABLE purchase_order_revision (
     id                   bigint NOT NULL PRIMARY KEY,
     gmt_create           timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gmt_modified         timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -4005,13 +4075,13 @@ CREATE TABLE purchase_revision (
     account_name         varchar(128) NOT NULL,
     bank_name            varchar(128) NOT NULL,
     account_no           varchar(64) NOT NULL,
-    total_amount         numeric(20,2) NOT NULL,
-    advance_amount       numeric(20,2) DEFAULT 0 NOT NULL,
+    total_amount         numeric(20,6) NOT NULL,
+    advance_amount       numeric(20,6) DEFAULT 0 NOT NULL,
     employee_id          bigint,
     employee_name        varchar(128),
     advanced_at          timestamp with time zone,
     payment_term         varchar(16),
-    deposit_amount       numeric(20,2) DEFAULT 0 NOT NULL,
+    deposit_amount       numeric(20,6) DEFAULT 0 NOT NULL,
     invoice_required     boolean DEFAULT false NOT NULL,
     remark               varchar(1024),
     submitted_at         timestamp with time zone,
@@ -4022,84 +4092,84 @@ CREATE TABLE purchase_revision (
     version              integer DEFAULT 0 NOT NULL
 );
 
-CREATE UNIQUE INDEX uk_purchase_revision_approved
-    ON purchase_revision (purchase_order_id)
+CREATE UNIQUE INDEX uk_purchase_order_revision_approved
+    ON purchase_order_revision (purchase_order_id)
     WHERE status = 'APPROVED';
 
-CREATE UNIQUE INDEX uk_purchase_revision_open
-    ON purchase_revision (purchase_order_id)
+CREATE UNIQUE INDEX uk_purchase_order_revision_open
+    ON purchase_order_revision (purchase_order_id)
     WHERE status IN ('DRAFT', 'PENDING');
 
-CREATE INDEX idx_purchase_revision_history
-    ON purchase_revision (purchase_order_id, gmt_create DESC, id DESC);
+CREATE INDEX idx_purchase_order_revision_history
+    ON purchase_order_revision (purchase_order_id, gmt_create DESC, id DESC);
 
-CREATE INDEX idx_purchase_revision_supplier
-    ON purchase_revision (supplier_id, purchase_order_id);
+CREATE INDEX idx_purchase_order_revision_supplier
+    ON purchase_order_revision (supplier_id, purchase_order_id);
 
-CREATE INDEX idx_purchase_revision_employee
-    ON purchase_revision (employee_id, id)
+CREATE INDEX idx_purchase_order_revision_employee
+    ON purchase_order_revision (employee_id, id)
     WHERE employee_id IS NOT NULL;
 
-CREATE INDEX idx_purchase_revision_pending
-    ON purchase_revision (submitted_at, id)
+CREATE INDEX idx_purchase_order_revision_pending
+    ON purchase_order_revision (submitted_at, id)
     WHERE status = 'PENDING';
 
-ALTER TABLE purchase_revision
-    ADD CONSTRAINT ck_purchase_revision_change CHECK (
+ALTER TABLE purchase_order_revision
+    ADD CONSTRAINT ck_purchase_order_revision_change CHECK (
         is_deleted = false AND (previous_revision_id IS NULL OR previous_revision_id <> id)
     );
 
-ALTER TABLE purchase_revision
-    ADD CONSTRAINT ck_purchase_revision_amount CHECK (
+ALTER TABLE purchase_order_revision
+    ADD CONSTRAINT ck_purchase_order_revision_amount CHECK (
         total_amount > 0 AND total_amount <> 'NaN'
         AND advance_amount BETWEEN 0 AND total_amount
         AND deposit_amount BETWEEN 0 AND total_amount - advance_amount
         AND (advance_amount = 0 OR (employee_id IS NOT NULL AND advanced_at IS NOT NULL))
     );
 
-ALTER TABLE purchase_revision
-    ADD CONSTRAINT ck_purchase_revision_status CHECK (
+ALTER TABLE purchase_order_revision
+    ADD CONSTRAINT ck_purchase_order_revision_status CHECK (
         status IN ('DRAFT', 'PENDING', 'REJECTED', 'APPROVED', 'SUPERSEDED', 'VOIDED')
     );
 
-COMMENT ON TABLE purchase_revision IS '采购审批版本，保留当前批准资料、待审方案及历史版本';
+COMMENT ON TABLE purchase_order_revision IS '采购审批版本，保留当前批准资料、待审方案及历史版本';
 
-COMMENT ON COLUMN purchase_revision.id IS '主键';
-COMMENT ON COLUMN purchase_revision.gmt_create IS '创建时间';
-COMMENT ON COLUMN purchase_revision.gmt_modified IS '更新时间';
-COMMENT ON COLUMN purchase_revision.create_user IS '创建者';
-COMMENT ON COLUMN purchase_revision.update_user IS '更新者';
-COMMENT ON COLUMN purchase_revision.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN purchase_revision.purchase_order_id IS '采购单 ID';
-COMMENT ON COLUMN purchase_revision.previous_revision_id IS '变更所依据的已批准版本 ID，首次审批及其补正为空';
-COMMENT ON COLUMN purchase_revision.change_reason IS '已批准采购的变更原因';
-COMMENT ON COLUMN purchase_revision.status IS 'DRAFT=草稿，PENDING=待审，REJECTED=驳回，APPROVED=当前批准，SUPERSEDED=已被替代，VOIDED=已终止';
-COMMENT ON COLUMN purchase_revision.business_date IS '采购业务日期';
-COMMENT ON COLUMN purchase_revision.supplier_id IS '供应商 ID';
-COMMENT ON COLUMN purchase_revision.supplier_version IS '取用的供应商档案版本';
-COMMENT ON COLUMN purchase_revision.supplier_name IS '供应商名称快照';
-COMMENT ON COLUMN purchase_revision.contact_name IS '联系人快照';
-COMMENT ON COLUMN purchase_revision.contact_phone IS '联系电话快照';
-COMMENT ON COLUMN purchase_revision.account_name IS '收款户名快照';
-COMMENT ON COLUMN purchase_revision.bank_name IS '开户银行快照';
-COMMENT ON COLUMN purchase_revision.account_no IS '收款账号，按文本保留前导零';
-COMMENT ON COLUMN purchase_revision.total_amount IS '采购明细小计合计，固定人民币';
-COMMENT ON COLUMN purchase_revision.advance_amount IS '员工实际垫付，零为不垫付，等于总额为全额垫付';
-COMMENT ON COLUMN purchase_revision.employee_id IS '实际垫付员工的系统用户 ID';
-COMMENT ON COLUMN purchase_revision.employee_name IS '垫付员工姓名快照';
-COMMENT ON COLUMN purchase_revision.advanced_at IS '实际垫付时间';
-COMMENT ON COLUMN purchase_revision.payment_term IS '直付约定：PREPAID=先付款，ON_ACCEPTANCE=验收后付，SPLIT=订金加尾款，全额垫付时为空';
-COMMENT ON COLUMN purchase_revision.deposit_amount IS '直付订金，尾款为总额减垫付再减订金';
-COMMENT ON COLUMN purchase_revision.invoice_required IS '直付全款或尾款是否须先核对票据资料，订金不受限';
-COMMENT ON COLUMN purchase_revision.remark IS '采购备注';
-COMMENT ON COLUMN purchase_revision.submitted_at IS '提交时间';
-COMMENT ON COLUMN purchase_revision.reviewed_by IS '审批人系统用户 ID';
-COMMENT ON COLUMN purchase_revision.review_role_code IS '审批时的当前角色';
-COMMENT ON COLUMN purchase_revision.reviewed_at IS '审批时间';
-COMMENT ON COLUMN purchase_revision.reject_reason IS '驳回原因';
-COMMENT ON COLUMN purchase_revision.version IS '乐观锁版本';
+COMMENT ON COLUMN purchase_order_revision.id IS '主键';
+COMMENT ON COLUMN purchase_order_revision.gmt_create IS '创建时间';
+COMMENT ON COLUMN purchase_order_revision.gmt_modified IS '更新时间';
+COMMENT ON COLUMN purchase_order_revision.create_user IS '创建者';
+COMMENT ON COLUMN purchase_order_revision.update_user IS '更新者';
+COMMENT ON COLUMN purchase_order_revision.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN purchase_order_revision.purchase_order_id IS '采购单 ID';
+COMMENT ON COLUMN purchase_order_revision.previous_revision_id IS '变更所依据的已批准版本 ID，首次审批及其补正为空';
+COMMENT ON COLUMN purchase_order_revision.change_reason IS '已批准采购的变更原因';
+COMMENT ON COLUMN purchase_order_revision.status IS 'DRAFT=草稿，PENDING=待审，REJECTED=驳回，APPROVED=当前批准，SUPERSEDED=已被替代，VOIDED=已终止';
+COMMENT ON COLUMN purchase_order_revision.business_date IS '采购业务日期';
+COMMENT ON COLUMN purchase_order_revision.supplier_id IS '供应商 ID';
+COMMENT ON COLUMN purchase_order_revision.supplier_version IS '取用的供应商档案版本';
+COMMENT ON COLUMN purchase_order_revision.supplier_name IS '供应商名称快照';
+COMMENT ON COLUMN purchase_order_revision.contact_name IS '联系人快照';
+COMMENT ON COLUMN purchase_order_revision.contact_phone IS '联系电话快照';
+COMMENT ON COLUMN purchase_order_revision.account_name IS '收款户名快照';
+COMMENT ON COLUMN purchase_order_revision.bank_name IS '开户银行快照';
+COMMENT ON COLUMN purchase_order_revision.account_no IS '收款账号，按文本保留前导零';
+COMMENT ON COLUMN purchase_order_revision.total_amount IS '采购明细小计合计，固定人民币';
+COMMENT ON COLUMN purchase_order_revision.advance_amount IS '员工实际垫付，零为不垫付，等于总额为全额垫付';
+COMMENT ON COLUMN purchase_order_revision.employee_id IS '实际垫付员工的系统用户 ID';
+COMMENT ON COLUMN purchase_order_revision.employee_name IS '垫付员工姓名快照';
+COMMENT ON COLUMN purchase_order_revision.advanced_at IS '实际垫付时间';
+COMMENT ON COLUMN purchase_order_revision.payment_term IS '直付约定：PREPAID=先付款，ON_ACCEPTANCE=验收后付，SPLIT=订金加尾款，全额垫付时为空';
+COMMENT ON COLUMN purchase_order_revision.deposit_amount IS '直付订金，尾款为总额减垫付再减订金';
+COMMENT ON COLUMN purchase_order_revision.invoice_required IS '直付全款或尾款是否须先核对票据资料，订金不受限';
+COMMENT ON COLUMN purchase_order_revision.remark IS '采购备注';
+COMMENT ON COLUMN purchase_order_revision.submitted_at IS '提交时间';
+COMMENT ON COLUMN purchase_order_revision.reviewed_by IS '审批人系统用户 ID';
+COMMENT ON COLUMN purchase_order_revision.review_role_code IS '审批时的当前角色';
+COMMENT ON COLUMN purchase_order_revision.reviewed_at IS '审批时间';
+COMMENT ON COLUMN purchase_order_revision.reject_reason IS '驳回原因';
+COMMENT ON COLUMN purchase_order_revision.version IS '乐观锁版本';
 
-CREATE TABLE purchase_item (
+CREATE TABLE purchase_order_item (
     id             bigint NOT NULL PRIMARY KEY,
     gmt_create     timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gmt_modified   timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -4113,94 +4183,55 @@ CREATE TABLE purchase_item (
     specification  varchar(512),
     unit_name      varchar(32),
     quantity_scale integer DEFAULT 2 NOT NULL,
-    quantity       numeric NOT NULL,
+    quantity       numeric(20,6) NOT NULL,
     unit_price     numeric(20,6) NOT NULL,
-    line_amount    numeric(20,2) NOT NULL,
+    line_amount    numeric(20,6) NOT NULL,
     remark         varchar(1024),
     sort_order     integer NOT NULL
 );
 
-CREATE INDEX idx_purchase_item_revision
-    ON purchase_item (revision_id, sort_order, id)
+CREATE INDEX idx_purchase_order_item_revision
+    ON purchase_order_item (revision_id, sort_order, id)
     WHERE is_deleted = false;
 
-ALTER TABLE purchase_item
-    ADD CONSTRAINT ck_purchase_item_source CHECK (
+ALTER TABLE purchase_order_item
+    ADD CONSTRAINT ck_purchase_order_item_source CHECK (
         (snapshot_id IS NULL AND quantity_scale = 2)
         OR (snapshot_id IS NOT NULL AND order_item_id IS NOT NULL AND quantity_scale BETWEEN 0 AND 6)
     );
 
-ALTER TABLE purchase_item
-    ADD CONSTRAINT ck_purchase_item_quantity CHECK (
-        quantity > 0 AND quantity < 100000000000000 AND quantity = trunc(quantity, quantity_scale)
+ALTER TABLE purchase_order_item
+    ADD CONSTRAINT ck_purchase_order_item_quantity CHECK (
+        quantity > 0 AND quantity <> 'NaN' AND quantity = trunc(quantity, quantity_scale)
     );
 
-ALTER TABLE purchase_item
-    ADD CONSTRAINT ck_purchase_item_price CHECK (
+ALTER TABLE purchase_order_item
+    ADD CONSTRAINT ck_purchase_order_item_price CHECK (
         unit_price >= 0 AND unit_price <> 'NaN' AND line_amount = round(quantity * unit_price, 2)
     );
 
-COMMENT ON TABLE purchase_item IS '按采购审批版本保存的独立明细，配送及包装等费用也按行记录';
+COMMENT ON TABLE purchase_order_item IS '按采购审批版本保存的独立明细，配送及包装等费用也按行记录';
 
-COMMENT ON COLUMN purchase_item.id IS '主键';
-COMMENT ON COLUMN purchase_item.gmt_create IS '创建时间';
-COMMENT ON COLUMN purchase_item.gmt_modified IS '更新时间';
-COMMENT ON COLUMN purchase_item.create_user IS '创建者';
-COMMENT ON COLUMN purchase_item.update_user IS '更新者';
-COMMENT ON COLUMN purchase_item.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN purchase_item.revision_id IS '采购审批版本 ID';
-COMMENT ON COLUMN purchase_item.order_item_id IS '带入时的销售订单行 ID，解除关联后保留';
-COMMENT ON COLUMN purchase_item.snapshot_id IS '带入行对应的商品 SKU 快照 ID，手工行为空';
-COMMENT ON COLUMN purchase_item.product_name IS '采购项名称';
-COMMENT ON COLUMN purchase_item.specification IS '采购规格';
-COMMENT ON COLUMN purchase_item.unit_name IS '单位，可为空';
-COMMENT ON COLUMN purchase_item.quantity_scale IS '无 SKU 固定为 2，有 SKU 取来源快照允许的小数位';
-COMMENT ON COLUMN purchase_item.quantity IS '数量，保留输入精度校验，整数部分最多十四位';
-COMMENT ON COLUMN purchase_item.unit_price IS '人民币采购单价，不带入销售价';
-COMMENT ON COLUMN purchase_item.line_amount IS '数量乘单价，逐行四舍五入到分';
-COMMENT ON COLUMN purchase_item.remark IS '明细备注';
-COMMENT ON COLUMN purchase_item.sort_order IS '展示顺序';
+COMMENT ON COLUMN purchase_order_item.id IS '主键';
+COMMENT ON COLUMN purchase_order_item.gmt_create IS '创建时间';
+COMMENT ON COLUMN purchase_order_item.gmt_modified IS '更新时间';
+COMMENT ON COLUMN purchase_order_item.create_user IS '创建者';
+COMMENT ON COLUMN purchase_order_item.update_user IS '更新者';
+COMMENT ON COLUMN purchase_order_item.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN purchase_order_item.revision_id IS '采购审批版本 ID';
+COMMENT ON COLUMN purchase_order_item.order_item_id IS '带入时的销售订单行 ID，解除关联后保留';
+COMMENT ON COLUMN purchase_order_item.snapshot_id IS '带入行对应的商品 SKU 快照 ID，手工行为空';
+COMMENT ON COLUMN purchase_order_item.product_name IS '采购项名称';
+COMMENT ON COLUMN purchase_order_item.specification IS '采购规格';
+COMMENT ON COLUMN purchase_order_item.unit_name IS '单位，可为空';
+COMMENT ON COLUMN purchase_order_item.quantity_scale IS '无 SKU 固定为 2，有 SKU 取来源快照允许的小数位';
+COMMENT ON COLUMN purchase_order_item.quantity IS '采购数量，整数最多十四位，应用按数量精度校验原始输入';
+COMMENT ON COLUMN purchase_order_item.unit_price IS '人民币采购单价，不带入销售价';
+COMMENT ON COLUMN purchase_order_item.line_amount IS '数量乘单价，逐行四舍五入到分';
+COMMENT ON COLUMN purchase_order_item.remark IS '明细备注';
+COMMENT ON COLUMN purchase_order_item.sort_order IS '展示顺序';
 
-CREATE TABLE purchase_payable (
-    id                bigint NOT NULL PRIMARY KEY,
-    gmt_create        timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    gmt_modified      timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    create_user       bigint,
-    update_user       bigint,
-    is_deleted        boolean DEFAULT false NOT NULL,
-    payable_number    varchar(64) NOT NULL,
-    purchase_order_id bigint NOT NULL,
-    revision_id       bigint NOT NULL,
-    status            varchar(16) DEFAULT 'ACTIVE' NOT NULL,
-    version           integer DEFAULT 0 NOT NULL
-);
-
-CREATE UNIQUE INDEX uk_purchase_payable_number
-    ON purchase_payable (payable_number);
-
-CREATE UNIQUE INDEX uk_purchase_payable_order
-    ON purchase_payable (purchase_order_id);
-
-ALTER TABLE purchase_payable
-    ADD CONSTRAINT ck_purchase_payable_state CHECK (
-        status IN ('ACTIVE', 'VOIDED') AND is_deleted = false
-    );
-
-COMMENT ON TABLE purchase_payable IS '每张采购一条全额供应商应付，核销取关联付款的实际净额';
-
-COMMENT ON COLUMN purchase_payable.id IS '主键';
-COMMENT ON COLUMN purchase_payable.gmt_create IS '创建时间';
-COMMENT ON COLUMN purchase_payable.gmt_modified IS '更新时间';
-COMMENT ON COLUMN purchase_payable.create_user IS '创建者';
-COMMENT ON COLUMN purchase_payable.update_user IS '更新者';
-COMMENT ON COLUMN purchase_payable.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN purchase_payable.payable_number IS '供应商应付单号';
-COMMENT ON COLUMN purchase_payable.purchase_order_id IS '采购单 ID，全表唯一';
-COMMENT ON COLUMN purchase_payable.revision_id IS '当前批准版本 ID，供应商及应付全额取该版本';
-COMMENT ON COLUMN purchase_payable.status IS 'ACTIVE=有效，VOIDED=采购取消后终止';
-COMMENT ON COLUMN purchase_payable.version IS '乐观锁版本';
-
-CREATE TABLE purchase_reimbursement (
+CREATE TABLE reimbursement_order (
     id                   bigint NOT NULL PRIMARY KEY,
     gmt_create           timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gmt_modified         timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -4208,8 +4239,15 @@ CREATE TABLE purchase_reimbursement (
     update_user          bigint,
     is_deleted           boolean DEFAULT false NOT NULL,
     reimbursement_number varchar(64) NOT NULL,
-    payable_id           bigint NOT NULL,
-    revision_id          bigint NOT NULL,
+    reimbursement_type   varchar(32) NOT NULL,
+    source_type          varchar(32),
+    source_id            bigint,
+    source_revision_id   bigint,
+    employee_id          bigint NOT NULL,
+    employee_name        varchar(128) NOT NULL,
+    amount               numeric(20,6) NOT NULL,
+    expense_date         date NOT NULL,
+    description          varchar(1024),
     status               varchar(16) DEFAULT 'PENDING' NOT NULL,
     reviewed_by          bigint,
     review_role_code     varchar(32),
@@ -4218,124 +4256,174 @@ CREATE TABLE purchase_reimbursement (
     version              integer DEFAULT 0 NOT NULL
 );
 
-CREATE UNIQUE INDEX uk_purchase_reimbursement_number
-    ON purchase_reimbursement (reimbursement_number);
+CREATE UNIQUE INDEX uk_reimbursement_order_number
+    ON reimbursement_order (reimbursement_number);
 
-CREATE UNIQUE INDEX uk_purchase_reimbursement_active
-    ON purchase_reimbursement (payable_id)
-    WHERE status <> 'VOIDED';
+CREATE UNIQUE INDEX uk_reimbursement_order_purchase
+    ON reimbursement_order (source_id)
+    WHERE source_type = 'PURCHASE' AND status <> 'VOIDED';
 
-CREATE INDEX idx_purchase_reimbursement_revision
-    ON purchase_reimbursement (revision_id);
+CREATE INDEX idx_reimbursement_order_source
+    ON reimbursement_order (source_type, source_id)
+    WHERE source_id IS NOT NULL;
 
-CREATE INDEX idx_purchase_reimbursement_review
-    ON purchase_reimbursement (status, gmt_create DESC, id DESC);
+CREATE INDEX idx_reimbursement_order_employee
+    ON reimbursement_order (employee_id, gmt_create DESC, id DESC);
 
-ALTER TABLE purchase_reimbursement
-    ADD CONSTRAINT ck_purchase_reimbursement_status CHECK (
+CREATE INDEX idx_reimbursement_order_review
+    ON reimbursement_order (status, gmt_create DESC, id DESC);
+
+ALTER TABLE reimbursement_order
+    ADD CONSTRAINT ck_reimbursement_order_source CHECK (
+        (source_type IS NULL AND source_id IS NULL AND source_revision_id IS NULL)
+        OR (source_type IS NOT NULL AND source_id IS NOT NULL
+            AND (source_type <> 'PURCHASE' OR source_revision_id IS NOT NULL))
+    );
+
+ALTER TABLE reimbursement_order
+    ADD CONSTRAINT ck_reimbursement_order_amount CHECK (
+        amount > 0 AND amount <> 'NaN'
+    );
+
+ALTER TABLE reimbursement_order
+    ADD CONSTRAINT ck_reimbursement_order_status CHECK (
         status IN ('PENDING', 'REJECTED', 'APPROVED', 'VOIDED') AND is_deleted = false
     );
 
-COMMENT ON TABLE purchase_reimbursement IS '采购垫付报销核对，付款进度通过员工付款单回查';
+COMMENT ON TABLE reimbursement_order IS '员工报销单，独立核对与补正，核对通过后关联统一付款单';
 
-COMMENT ON COLUMN purchase_reimbursement.id IS '主键';
-COMMENT ON COLUMN purchase_reimbursement.gmt_create IS '创建时间';
-COMMENT ON COLUMN purchase_reimbursement.gmt_modified IS '更新时间';
-COMMENT ON COLUMN purchase_reimbursement.create_user IS '创建者';
-COMMENT ON COLUMN purchase_reimbursement.update_user IS '更新者';
-COMMENT ON COLUMN purchase_reimbursement.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN purchase_reimbursement.reimbursement_number IS '报销单号';
-COMMENT ON COLUMN purchase_reimbursement.payable_id IS '全额供应商应付 ID';
-COMMENT ON COLUMN purchase_reimbursement.revision_id IS '本次核对依据的批准版本 ID，引用其员工、实垫金额、时间和原凭证';
-COMMENT ON COLUMN purchase_reimbursement.status IS 'PENDING=待核对，REJECTED=驳回，APPROVED=通过，VOIDED=作废';
-COMMENT ON COLUMN purchase_reimbursement.reviewed_by IS '核对人系统用户 ID';
-COMMENT ON COLUMN purchase_reimbursement.review_role_code IS '核对时的当前角色';
-COMMENT ON COLUMN purchase_reimbursement.reviewed_at IS '核对时间';
-COMMENT ON COLUMN purchase_reimbursement.reject_reason IS '驳回原因，补正后从历史回查';
-COMMENT ON COLUMN purchase_reimbursement.version IS '乐观锁版本';
+COMMENT ON COLUMN reimbursement_order.id IS '主键';
+COMMENT ON COLUMN reimbursement_order.gmt_create IS '创建时间';
+COMMENT ON COLUMN reimbursement_order.gmt_modified IS '更新时间';
+COMMENT ON COLUMN reimbursement_order.create_user IS '创建者';
+COMMENT ON COLUMN reimbursement_order.update_user IS '更新者';
+COMMENT ON COLUMN reimbursement_order.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN reimbursement_order.reimbursement_number IS '报销单号';
+COMMENT ON COLUMN reimbursement_order.reimbursement_type IS '报销费用类别，PURCHASE=采购报销';
+COMMENT ON COLUMN reimbursement_order.source_type IS '来源业务类型，PURCHASE=采购单，无来源单据时为空';
+COMMENT ON COLUMN reimbursement_order.source_id IS '来源业务单据 ID，采购报销取采购单 ID';
+COMMENT ON COLUMN reimbursement_order.source_revision_id IS '核对依据的来源版本 ID，采购报销取批准版本 ID，原始垫付凭证按该版本回查';
+COMMENT ON COLUMN reimbursement_order.employee_id IS '报销员工的系统用户 ID，采购报销取实际垫付员工';
+COMMENT ON COLUMN reimbursement_order.employee_name IS '报销员工姓名快照';
+COMMENT ON COLUMN reimbursement_order.amount IS '报销金额（人民币），采购报销取锁定的员工垫付金额';
+COMMENT ON COLUMN reimbursement_order.expense_date IS '费用发生日期，采购报销取实际垫付日期';
+COMMENT ON COLUMN reimbursement_order.description IS '报销事由';
+COMMENT ON COLUMN reimbursement_order.status IS 'PENDING=待核对，REJECTED=驳回，APPROVED=通过，VOIDED=作废';
+COMMENT ON COLUMN reimbursement_order.reviewed_by IS '核对人系统用户 ID';
+COMMENT ON COLUMN reimbursement_order.review_role_code IS '核对时的当前角色';
+COMMENT ON COLUMN reimbursement_order.reviewed_at IS '核对时间';
+COMMENT ON COLUMN reimbursement_order.reject_reason IS '驳回原因，补正后从历史回查';
+COMMENT ON COLUMN reimbursement_order.version IS '乐观锁版本';
 
-CREATE TABLE purchase_payment (
-    id               bigint NOT NULL PRIMARY KEY,
-    gmt_create       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    gmt_modified     timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    create_user      bigint,
-    update_user      bigint,
-    is_deleted       boolean DEFAULT false NOT NULL,
-    payment_number   varchar(64) NOT NULL,
-    payable_id       bigint NOT NULL,
-    revision_id      bigint NOT NULL,
-    reimbursement_id bigint,
-    stage            varchar(16) NOT NULL,
-    amount           numeric(20,2) NOT NULL,
-    payee_id         bigint NOT NULL,
-    payee_name       varchar(128) NOT NULL,
-    account_name     varchar(128) NOT NULL,
-    bank_name        varchar(128) NOT NULL,
-    account_no       varchar(64) NOT NULL,
-    status           varchar(16) DEFAULT 'ACTIVE' NOT NULL,
-    version          integer DEFAULT 0 NOT NULL
+CREATE TABLE payment_order (
+    id                bigint NOT NULL PRIMARY KEY,
+    gmt_create        timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified      timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user       bigint,
+    update_user       bigint,
+    is_deleted        boolean DEFAULT false NOT NULL,
+    payment_number    varchar(64) NOT NULL,
+    source_type       varchar(32) NOT NULL,
+    source_id         bigint NOT NULL,
+    purchase_order_id bigint,
+    revision_id       bigint,
+    payment_stage     varchar(16),
+    amount            numeric(20,6) NOT NULL,
+    payee_id          bigint,
+    payee_name        varchar(128) NOT NULL,
+    account_name      varchar(128) NOT NULL,
+    bank_name         varchar(128) NOT NULL,
+    account_no        varchar(64) NOT NULL,
+    status            varchar(16) DEFAULT 'ACTIVE' NOT NULL,
+    version           integer DEFAULT 0 NOT NULL
 );
 
-CREATE UNIQUE INDEX uk_purchase_payment_number
-    ON purchase_payment (payment_number);
+CREATE UNIQUE INDEX uk_payment_order_number
+    ON payment_order (payment_number);
 
-CREATE UNIQUE INDEX uk_purchase_payment_employee
-    ON purchase_payment (payable_id)
-    WHERE status = 'ACTIVE' AND stage = 'EMPLOYEE';
+CREATE UNIQUE INDEX uk_payment_order_single_source
+    ON payment_order (source_type, source_id)
+    WHERE status = 'ACTIVE' AND source_type IN ('REIMBURSEMENT', 'PAYROLL', 'COMMISSION');
 
-CREATE UNIQUE INDEX uk_purchase_payment_full_or_deposit
-    ON purchase_payment (payable_id)
-    WHERE status = 'ACTIVE' AND stage IN ('FULL', 'DEPOSIT');
+CREATE UNIQUE INDEX uk_payment_order_reimbursement_per_purchase
+    ON payment_order (purchase_order_id)
+    WHERE status = 'ACTIVE' AND source_type = 'REIMBURSEMENT' AND purchase_order_id IS NOT NULL;
 
-CREATE UNIQUE INDEX uk_purchase_payment_full_or_balance
-    ON purchase_payment (payable_id)
-    WHERE status = 'ACTIVE' AND stage IN ('FULL', 'BALANCE');
+-- 同一采购可同时安排订金和尾款，全款与这两个阶段分别互斥。
+CREATE UNIQUE INDEX uk_payment_order_full_or_deposit
+    ON payment_order (purchase_order_id)
+    WHERE status = 'ACTIVE' AND payment_stage IN ('FULL', 'DEPOSIT');
 
-CREATE INDEX idx_purchase_payment_supplier
-    ON purchase_payment (payee_id, id)
-    WHERE stage <> 'EMPLOYEE' AND status = 'ACTIVE';
+CREATE UNIQUE INDEX uk_payment_order_full_or_balance
+    ON payment_order (purchase_order_id)
+    WHERE status = 'ACTIVE' AND payment_stage IN ('FULL', 'BALANCE');
 
-CREATE INDEX idx_purchase_payment_reimbursement
-    ON purchase_payment (reimbursement_id)
-    WHERE reimbursement_id IS NOT NULL;
+CREATE INDEX idx_payment_order_source
+    ON payment_order (source_type, source_id, id);
 
-CREATE INDEX idx_purchase_payment_created
-    ON purchase_payment (gmt_create DESC, id DESC);
+CREATE INDEX idx_payment_order_purchase
+    ON payment_order (purchase_order_id, id)
+    WHERE purchase_order_id IS NOT NULL;
 
-ALTER TABLE purchase_payment
-    ADD CONSTRAINT ck_purchase_payment_source CHECK (
-        (stage = 'EMPLOYEE' AND reimbursement_id IS NOT NULL)
-        OR (stage IN ('FULL', 'DEPOSIT', 'BALANCE') AND reimbursement_id IS NULL)
+CREATE INDEX idx_payment_order_supplier
+    ON payment_order (payee_id, id)
+    WHERE source_type = 'PURCHASE' AND status = 'ACTIVE';
+
+CREATE INDEX idx_payment_order_created
+    ON payment_order (gmt_create DESC, id DESC);
+
+ALTER TABLE payment_order
+    ADD CONSTRAINT ck_payment_order_source CHECK (
+        source_type IN ('REIMBURSEMENT', 'PURCHASE', 'COMPENSATION', 'PAYROLL', 'COMMISSION')
+        AND (source_type = 'COMPENSATION' OR payee_id IS NOT NULL)
     );
 
-ALTER TABLE purchase_payment
-    ADD CONSTRAINT ck_purchase_payment_amount CHECK (
-        amount > 0 AND amount <> 'NaN' AND status IN ('ACTIVE', 'VOIDED') AND is_deleted = false
+ALTER TABLE payment_order
+    ADD CONSTRAINT ck_payment_order_purchase CHECK (
+        (purchase_order_id IS NULL) = (revision_id IS NULL)
+        AND (
+            (source_type = 'PURCHASE' AND purchase_order_id IS NOT NULL AND source_id = purchase_order_id
+                AND payment_stage IS NOT NULL AND payment_stage IN ('FULL', 'DEPOSIT', 'BALANCE'))
+            OR (source_type = 'REIMBURSEMENT' AND payment_stage IS NULL)
+            OR (source_type IN ('COMPENSATION', 'PAYROLL', 'COMMISSION')
+                AND purchase_order_id IS NULL AND payment_stage IS NULL)
+        )
     );
 
-COMMENT ON TABLE purchase_payment IS '采购阶段付款单，报销与供应商直付共用一条应付，分笔执行复用公司资金流水';
+ALTER TABLE payment_order
+    ADD CONSTRAINT ck_payment_order_amount CHECK (
+        amount > 0 AND amount <> 'NaN'
+    );
 
-COMMENT ON COLUMN purchase_payment.id IS '主键';
-COMMENT ON COLUMN purchase_payment.gmt_create IS '创建时间';
-COMMENT ON COLUMN purchase_payment.gmt_modified IS '更新时间';
-COMMENT ON COLUMN purchase_payment.create_user IS '创建者';
-COMMENT ON COLUMN purchase_payment.update_user IS '更新者';
-COMMENT ON COLUMN purchase_payment.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN purchase_payment.payment_number IS '付款单号，对应公司资金流水的来源单号';
-COMMENT ON COLUMN purchase_payment.payable_id IS '供应商应付 ID';
-COMMENT ON COLUMN purchase_payment.revision_id IS '阶段额度对应的批准版本 ID';
-COMMENT ON COLUMN purchase_payment.reimbursement_id IS '员工付款对应的报销单 ID，供应商付款为空';
-COMMENT ON COLUMN purchase_payment.stage IS 'EMPLOYEE=员工报销，FULL=直付全款，DEPOSIT=订金，BALANCE=尾款';
-COMMENT ON COLUMN purchase_payment.amount IS '本阶段锁定人民币金额，包含已执行部分';
-COMMENT ON COLUMN purchase_payment.payee_id IS '固定收款对象 ID，员工为系统用户，直付为供应商';
-COMMENT ON COLUMN purchase_payment.payee_name IS '收款人或供应商名称快照';
-COMMENT ON COLUMN purchase_payment.account_name IS '锁定收款户名快照';
-COMMENT ON COLUMN purchase_payment.bank_name IS '锁定开户银行快照';
-COMMENT ON COLUMN purchase_payment.account_no IS '收款账号，按文本保留前导零';
-COMMENT ON COLUMN purchase_payment.status IS 'ACTIVE=有效，VOIDED=未执行作废；支付进度取资金执行记录';
-COMMENT ON COLUMN purchase_payment.version IS '乐观锁版本';
+ALTER TABLE payment_order
+    ADD CONSTRAINT ck_payment_order_state CHECK (
+        status IN ('ACTIVE', 'VOIDED') AND is_deleted = false
+    );
 
-CREATE TABLE purchase_receipt (
+COMMENT ON TABLE payment_order IS '统一付款单，付款汇总和来源入口共用，实际支付及核销取公司资金流水';
+
+COMMENT ON COLUMN payment_order.id IS '主键';
+COMMENT ON COLUMN payment_order.gmt_create IS '创建时间';
+COMMENT ON COLUMN payment_order.gmt_modified IS '更新时间';
+COMMENT ON COLUMN payment_order.create_user IS '创建者';
+COMMENT ON COLUMN payment_order.update_user IS '更新者';
+COMMENT ON COLUMN payment_order.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN payment_order.payment_number IS '付款单号，对应付款执行流水的来源单号';
+COMMENT ON COLUMN payment_order.source_type IS '业务来源：REIMBURSEMENT=员工报销，PURCHASE=采购直付，COMPENSATION=问题订单赔付，PAYROLL=员工工资，COMMISSION=代理佣金';
+COMMENT ON COLUMN payment_order.source_id IS '来源单据 ID，依来源类型对应报销单、采购单、问题单、工资发放单或代理佣金发放单';
+COMMENT ON COLUMN payment_order.purchase_order_id IS '共同核销的采购单 ID，采购直付及采购报销填写，其他付款为空';
+COMMENT ON COLUMN payment_order.revision_id IS '付款额度对应的采购批准版本 ID，与采购单 ID 成对保存';
+COMMENT ON COLUMN payment_order.payment_stage IS '仅采购直付填写：FULL=全款，DEPOSIT=订金，BALANCE=尾款';
+COMMENT ON COLUMN payment_order.amount IS '锁定人民币付款金额，包含已执行部分';
+COMMENT ON COLUMN payment_order.payee_id IS '收款对象 ID，员工报销取系统用户，采购直付取供应商，手填赔付可为空';
+COMMENT ON COLUMN payment_order.payee_name IS '收款对象名称快照';
+COMMENT ON COLUMN payment_order.account_name IS '锁定收款户名快照';
+COMMENT ON COLUMN payment_order.bank_name IS '锁定开户银行快照';
+COMMENT ON COLUMN payment_order.account_no IS '收款账号，按文本保留前导零';
+COMMENT ON COLUMN payment_order.status IS 'ACTIVE=有效（含已付清），VOIDED=未执行作废并释放占用，支付进度取资金执行记录';
+COMMENT ON COLUMN payment_order.version IS '乐观锁版本';
+
+CREATE TABLE purchase_order_receipt (
     id            bigint NOT NULL PRIMARY KEY,
     gmt_create    timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gmt_modified  timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -4349,29 +4437,29 @@ CREATE TABLE purchase_receipt (
     version       integer DEFAULT 0 NOT NULL
 );
 
-CREATE UNIQUE INDEX uk_purchase_receipt_revision
-    ON purchase_receipt (revision_id);
+CREATE UNIQUE INDEX uk_purchase_order_receipt_revision
+    ON purchase_order_receipt (revision_id);
 
-ALTER TABLE purchase_receipt
-    ADD CONSTRAINT ck_purchase_receipt_state CHECK (
+ALTER TABLE purchase_order_receipt
+    ADD CONSTRAINT ck_purchase_order_receipt_state CHECK (
         status IN ('ACCEPTED', 'EXCEPTION') AND is_deleted = false
     );
 
-COMMENT ON TABLE purchase_receipt IS '每版采购的收货验收，未登记表示待收货';
+COMMENT ON TABLE purchase_order_receipt IS '每版采购的收货验收，未登记表示待收货';
 
-COMMENT ON COLUMN purchase_receipt.id IS '主键';
-COMMENT ON COLUMN purchase_receipt.gmt_create IS '创建时间';
-COMMENT ON COLUMN purchase_receipt.gmt_modified IS '更新时间';
-COMMENT ON COLUMN purchase_receipt.create_user IS '创建者';
-COMMENT ON COLUMN purchase_receipt.update_user IS '更新者';
-COMMENT ON COLUMN purchase_receipt.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN purchase_receipt.revision_id IS '验收依据的批准版本 ID';
-COMMENT ON COLUMN purchase_receipt.received_date IS '实际收货日期';
-COMMENT ON COLUMN purchase_receipt.status IS 'EXCEPTION=验收异常，ACCEPTED=验收通过';
-COMMENT ON COLUMN purchase_receipt.remark IS '异常原因或处理说明';
-COMMENT ON COLUMN purchase_receipt.version IS '乐观锁版本';
+COMMENT ON COLUMN purchase_order_receipt.id IS '主键';
+COMMENT ON COLUMN purchase_order_receipt.gmt_create IS '创建时间';
+COMMENT ON COLUMN purchase_order_receipt.gmt_modified IS '更新时间';
+COMMENT ON COLUMN purchase_order_receipt.create_user IS '创建者';
+COMMENT ON COLUMN purchase_order_receipt.update_user IS '更新者';
+COMMENT ON COLUMN purchase_order_receipt.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN purchase_order_receipt.revision_id IS '验收依据的批准版本 ID';
+COMMENT ON COLUMN purchase_order_receipt.received_date IS '实际收货日期';
+COMMENT ON COLUMN purchase_order_receipt.status IS 'EXCEPTION=验收异常，ACCEPTED=验收通过';
+COMMENT ON COLUMN purchase_order_receipt.remark IS '异常原因或处理说明';
+COMMENT ON COLUMN purchase_order_receipt.version IS '乐观锁版本';
 
-CREATE TABLE purchase_receipt_item (
+CREATE TABLE purchase_order_receipt_item (
     id               bigint NOT NULL PRIMARY KEY,
     gmt_create       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gmt_modified     timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -4384,28 +4472,28 @@ CREATE TABLE purchase_receipt_item (
     quality_passed   boolean NOT NULL
 );
 
-CREATE UNIQUE INDEX uk_purchase_receipt_item_item
-    ON purchase_receipt_item (receipt_id, purchase_item_id);
+CREATE UNIQUE INDEX uk_purchase_order_receipt_item_item
+    ON purchase_order_receipt_item (receipt_id, purchase_item_id);
 
-ALTER TABLE purchase_receipt_item
-    ADD CONSTRAINT ck_purchase_receipt_item_quantity CHECK (
+ALTER TABLE purchase_order_receipt_item
+    ADD CONSTRAINT ck_purchase_order_receipt_item_quantity CHECK (
         quantity >= 0 AND quantity <> 'NaN' AND is_deleted = false
     );
 
-COMMENT ON TABLE purchase_receipt_item IS '逐项实际收货与规格质量结果，允许短少、超收和零实收';
+COMMENT ON TABLE purchase_order_receipt_item IS '逐项实际收货与规格质量结果，允许短少、超收和零实收';
 
-COMMENT ON COLUMN purchase_receipt_item.id IS '主键';
-COMMENT ON COLUMN purchase_receipt_item.gmt_create IS '创建时间';
-COMMENT ON COLUMN purchase_receipt_item.gmt_modified IS '更新时间';
-COMMENT ON COLUMN purchase_receipt_item.create_user IS '创建者';
-COMMENT ON COLUMN purchase_receipt_item.update_user IS '更新者';
-COMMENT ON COLUMN purchase_receipt_item.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN purchase_receipt_item.receipt_id IS '收货验收 ID';
-COMMENT ON COLUMN purchase_receipt_item.purchase_item_id IS '对应采购明细 ID';
-COMMENT ON COLUMN purchase_receipt_item.quantity IS '实收或服务完成数量';
-COMMENT ON COLUMN purchase_receipt_item.quality_passed IS '规格及质量是否符合';
+COMMENT ON COLUMN purchase_order_receipt_item.id IS '主键';
+COMMENT ON COLUMN purchase_order_receipt_item.gmt_create IS '创建时间';
+COMMENT ON COLUMN purchase_order_receipt_item.gmt_modified IS '更新时间';
+COMMENT ON COLUMN purchase_order_receipt_item.create_user IS '创建者';
+COMMENT ON COLUMN purchase_order_receipt_item.update_user IS '更新者';
+COMMENT ON COLUMN purchase_order_receipt_item.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN purchase_order_receipt_item.receipt_id IS '收货验收 ID';
+COMMENT ON COLUMN purchase_order_receipt_item.purchase_item_id IS '对应采购明细 ID';
+COMMENT ON COLUMN purchase_order_receipt_item.quantity IS '实收或服务完成数量';
+COMMENT ON COLUMN purchase_order_receipt_item.quality_passed IS '规格及质量是否符合';
 
-CREATE TABLE purchase_invoice (
+CREATE TABLE purchase_order_invoice (
     id                bigint NOT NULL PRIMARY KEY,
     gmt_create        timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gmt_modified      timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -4417,7 +4505,7 @@ CREATE TABLE purchase_invoice (
     invoice_date      date NOT NULL,
     company_name      varchar(256) NOT NULL,
     supplier_name     varchar(128) NOT NULL,
-    total_amount      numeric(20,2) NOT NULL,
+    total_amount      numeric(20,6) NOT NULL,
     status            varchar(16) NOT NULL,
     difference_reason varchar(1024),
     checked_by        bigint,
@@ -4426,41 +4514,41 @@ CREATE TABLE purchase_invoice (
     version           integer DEFAULT 0 NOT NULL
 );
 
-CREATE UNIQUE INDEX uk_purchase_invoice_revision
-    ON purchase_invoice (revision_id);
+CREATE UNIQUE INDEX uk_purchase_order_invoice_revision
+    ON purchase_order_invoice (revision_id);
 
-ALTER TABLE purchase_invoice
-    ADD CONSTRAINT ck_purchase_invoice_amount CHECK (
+ALTER TABLE purchase_order_invoice
+    ADD CONSTRAINT ck_purchase_order_invoice_amount CHECK (
         total_amount > 0 AND total_amount <> 'NaN' AND is_deleted = false
     );
 
-ALTER TABLE purchase_invoice
-    ADD CONSTRAINT ck_purchase_invoice_status CHECK (
+ALTER TABLE purchase_order_invoice
+    ADD CONSTRAINT ck_purchase_order_invoice_status CHECK (
         status IN ('PENDING', 'WAIT_RECEIPT', 'MISMATCH', 'MATCHED')
     );
 
-COMMENT ON TABLE purchase_invoice IS '每版采购共用的票据及核对结果，未登记表示待补票';
+COMMENT ON TABLE purchase_order_invoice IS '每版采购共用的票据及核对结果，未登记表示待补票';
 
-COMMENT ON COLUMN purchase_invoice.id IS '主键';
-COMMENT ON COLUMN purchase_invoice.gmt_create IS '创建时间';
-COMMENT ON COLUMN purchase_invoice.gmt_modified IS '更新时间';
-COMMENT ON COLUMN purchase_invoice.create_user IS '创建者';
-COMMENT ON COLUMN purchase_invoice.update_user IS '更新者';
-COMMENT ON COLUMN purchase_invoice.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN purchase_invoice.revision_id IS '核对依据的批准版本 ID';
-COMMENT ON COLUMN purchase_invoice.invoice_number IS '票据原编号';
-COMMENT ON COLUMN purchase_invoice.invoice_date IS '开票日期';
-COMMENT ON COLUMN purchase_invoice.company_name IS '公司抬头';
-COMMENT ON COLUMN purchase_invoice.supplier_name IS '票面供应商名称，允许与采购不一致';
-COMMENT ON COLUMN purchase_invoice.total_amount IS '票面人民币全额，等于票据行小计合计';
-COMMENT ON COLUMN purchase_invoice.status IS 'PENDING=待核对，WAIT_RECEIPT=资料一致待验收，MISMATCH=差异待处理，MATCHED=三单一致';
-COMMENT ON COLUMN purchase_invoice.difference_reason IS '差异原因';
-COMMENT ON COLUMN purchase_invoice.checked_by IS '核对人系统用户 ID';
-COMMENT ON COLUMN purchase_invoice.check_role_code IS '核对时的当前角色';
-COMMENT ON COLUMN purchase_invoice.checked_at IS '财务核对票据资料时间';
-COMMENT ON COLUMN purchase_invoice.version IS '乐观锁版本';
+COMMENT ON COLUMN purchase_order_invoice.id IS '主键';
+COMMENT ON COLUMN purchase_order_invoice.gmt_create IS '创建时间';
+COMMENT ON COLUMN purchase_order_invoice.gmt_modified IS '更新时间';
+COMMENT ON COLUMN purchase_order_invoice.create_user IS '创建者';
+COMMENT ON COLUMN purchase_order_invoice.update_user IS '更新者';
+COMMENT ON COLUMN purchase_order_invoice.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN purchase_order_invoice.revision_id IS '核对依据的批准版本 ID';
+COMMENT ON COLUMN purchase_order_invoice.invoice_number IS '票据原编号';
+COMMENT ON COLUMN purchase_order_invoice.invoice_date IS '开票日期';
+COMMENT ON COLUMN purchase_order_invoice.company_name IS '公司抬头';
+COMMENT ON COLUMN purchase_order_invoice.supplier_name IS '票面供应商名称，允许与采购不一致';
+COMMENT ON COLUMN purchase_order_invoice.total_amount IS '票面人民币全额，等于票据行小计合计';
+COMMENT ON COLUMN purchase_order_invoice.status IS 'PENDING=待核对，WAIT_RECEIPT=资料一致待验收，MISMATCH=差异待处理，MATCHED=三单一致';
+COMMENT ON COLUMN purchase_order_invoice.difference_reason IS '差异原因';
+COMMENT ON COLUMN purchase_order_invoice.checked_by IS '核对人系统用户 ID';
+COMMENT ON COLUMN purchase_order_invoice.check_role_code IS '核对时的当前角色';
+COMMENT ON COLUMN purchase_order_invoice.checked_at IS '财务核对票据资料时间';
+COMMENT ON COLUMN purchase_order_invoice.version IS '乐观锁版本';
 
-CREATE TABLE purchase_invoice_item (
+CREATE TABLE purchase_order_invoice_item (
     id               bigint NOT NULL PRIMARY KEY,
     gmt_create       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gmt_modified     timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -4471,35 +4559,35 @@ CREATE TABLE purchase_invoice_item (
     purchase_item_id bigint NOT NULL,
     quantity         numeric(20,6) NOT NULL,
     unit_price       numeric(20,6) NOT NULL,
-    line_amount      numeric(20,2) NOT NULL
+    line_amount      numeric(20,6) NOT NULL
 );
 
-CREATE UNIQUE INDEX uk_purchase_invoice_item_item
-    ON purchase_invoice_item (invoice_id, purchase_item_id);
+CREATE UNIQUE INDEX uk_purchase_order_invoice_item_item
+    ON purchase_order_invoice_item (invoice_id, purchase_item_id);
 
-ALTER TABLE purchase_invoice_item
-    ADD CONSTRAINT ck_purchase_invoice_item_quantity CHECK (
+ALTER TABLE purchase_order_invoice_item
+    ADD CONSTRAINT ck_purchase_order_invoice_item_quantity CHECK (
         quantity >= 0 AND quantity <> 'NaN' AND is_deleted = false
     );
 
-ALTER TABLE purchase_invoice_item
-    ADD CONSTRAINT ck_purchase_invoice_item_price CHECK (
+ALTER TABLE purchase_order_invoice_item
+    ADD CONSTRAINT ck_purchase_order_invoice_item_price CHECK (
         unit_price >= 0 AND unit_price <> 'NaN' AND line_amount = round(quantity * unit_price, 2)
     );
 
-COMMENT ON TABLE purchase_invoice_item IS '逐行保存票面数量和单价，供采购、验收、票据比对';
+COMMENT ON TABLE purchase_order_invoice_item IS '逐行保存票面数量和单价，供采购、验收、票据比对';
 
-COMMENT ON COLUMN purchase_invoice_item.id IS '主键';
-COMMENT ON COLUMN purchase_invoice_item.gmt_create IS '创建时间';
-COMMENT ON COLUMN purchase_invoice_item.gmt_modified IS '更新时间';
-COMMENT ON COLUMN purchase_invoice_item.create_user IS '创建者';
-COMMENT ON COLUMN purchase_invoice_item.update_user IS '更新者';
-COMMENT ON COLUMN purchase_invoice_item.is_deleted IS '是否删除(false:否; true:是)';
-COMMENT ON COLUMN purchase_invoice_item.invoice_id IS '采购票据 ID';
-COMMENT ON COLUMN purchase_invoice_item.purchase_item_id IS '对应采购明细 ID';
-COMMENT ON COLUMN purchase_invoice_item.quantity IS '票面数量';
-COMMENT ON COLUMN purchase_invoice_item.unit_price IS '票面人民币单价';
-COMMENT ON COLUMN purchase_invoice_item.line_amount IS '票面行小计，四舍五入到分';
+COMMENT ON COLUMN purchase_order_invoice_item.id IS '主键';
+COMMENT ON COLUMN purchase_order_invoice_item.gmt_create IS '创建时间';
+COMMENT ON COLUMN purchase_order_invoice_item.gmt_modified IS '更新时间';
+COMMENT ON COLUMN purchase_order_invoice_item.create_user IS '创建者';
+COMMENT ON COLUMN purchase_order_invoice_item.update_user IS '更新者';
+COMMENT ON COLUMN purchase_order_invoice_item.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN purchase_order_invoice_item.invoice_id IS '采购票据 ID';
+COMMENT ON COLUMN purchase_order_invoice_item.purchase_item_id IS '对应采购明细 ID';
+COMMENT ON COLUMN purchase_order_invoice_item.quantity IS '票面数量';
+COMMENT ON COLUMN purchase_order_invoice_item.unit_price IS '票面人民币单价';
+COMMENT ON COLUMN purchase_order_invoice_item.line_amount IS '票面行小计，四舍五入到分';
 
 CREATE TABLE purchase_attachment (
     id            bigint NOT NULL PRIMARY KEY,
@@ -4535,7 +4623,7 @@ COMMENT ON COLUMN purchase_attachment.create_user IS '创建者';
 COMMENT ON COLUMN purchase_attachment.update_user IS '更新者';
 COMMENT ON COLUMN purchase_attachment.is_deleted IS '是否删除(false:否; true:是)';
 COMMENT ON COLUMN purchase_attachment.target_type IS 'ADVANCE=版本垫付原件，REIMBURSEMENT=报销补正，RECEIPT=验收，INVOICE=票据';
-COMMENT ON COLUMN purchase_attachment.target_id IS '采购审批版本、报销、收货验收或票据 ID';
+COMMENT ON COLUMN purchase_attachment.target_id IS '采购审批版本、报销单、收货验收或票据 ID';
 COMMENT ON COLUMN purchase_attachment.attachment_id IS '已上传的附件 ID';
 COMMENT ON COLUMN purchase_attachment.sort_order IS '展示顺序';
 
@@ -4600,7 +4688,7 @@ COMMENT ON COLUMN purchase_change.update_user IS '更新者';
 COMMENT ON COLUMN purchase_change.is_deleted IS '是否删除(false:否; true:是)';
 COMMENT ON COLUMN purchase_change.purchase_order_id IS '所属采购单 ID，供应商档案操作为空';
 COMMENT ON COLUMN purchase_change.order_id IS '操作关联的销售订单 ID，解除关联时记录原订单';
-COMMENT ON COLUMN purchase_change.target_type IS '操作对象：供应商、采购单、审批版本、应付、报销、付款、验收或票据';
+COMMENT ON COLUMN purchase_change.target_type IS '操作对象：供应商、采购单、审批版本、报销、付款、验收或票据';
 COMMENT ON COLUMN purchase_change.target_id IS '操作对象 ID';
 COMMENT ON COLUMN purchase_change.target_version IS '操作后的对象版本';
 COMMENT ON COLUMN purchase_change.action IS '操作编码，按对象区分审批、变更、执行等动作';
@@ -4609,3 +4697,707 @@ COMMENT ON COLUMN purchase_change.before_data IS '操作前快照，新增时为
 COMMENT ON COLUMN purchase_change.after_data IS '操作后快照，含本次结果及所涉单据和凭证';
 COMMENT ON COLUMN purchase_change.request_id IS '主操作的人工提交幂等键';
 COMMENT ON COLUMN purchase_change.request_hash IS '请求内容的 SHA-256 摘要';
+
+-- F3 完结至入账（2 张）
+CREATE TABLE sales_order_completion_attachment (
+    id            bigint NOT NULL PRIMARY KEY,
+    gmt_create    timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified  timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user   bigint,
+    update_user   bigint,
+    is_deleted    boolean DEFAULT false NOT NULL,
+    completion_id bigint NOT NULL,
+    attachment_id bigint NOT NULL,
+    sort_order    integer DEFAULT 0 NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_sales_order_completion_attachment_file
+    ON sales_order_completion_attachment (completion_id, attachment_id)
+    WHERE is_deleted = false;
+
+CREATE INDEX idx_sales_order_completion_attachment_file
+    ON sales_order_completion_attachment (attachment_id);
+
+COMMENT ON TABLE sales_order_completion_attachment IS '完结结算凭证关联，入账前替换保留原附件和修订快照';
+
+COMMENT ON COLUMN sales_order_completion_attachment.id IS '主键';
+COMMENT ON COLUMN sales_order_completion_attachment.gmt_create IS '创建时间';
+COMMENT ON COLUMN sales_order_completion_attachment.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_order_completion_attachment.create_user IS '创建者';
+COMMENT ON COLUMN sales_order_completion_attachment.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_completion_attachment.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_completion_attachment.completion_id IS '完结记录 ID，关联 sales_order_completion';
+COMMENT ON COLUMN sales_order_completion_attachment.attachment_id IS '结算凭证 ID，关联 attachment';
+COMMENT ON COLUMN sales_order_completion_attachment.sort_order IS '展示顺序，同值按主键排序';
+
+CREATE TABLE sales_order_posting_failure (
+    id                 bigint NOT NULL PRIMARY KEY,
+    gmt_create         timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user        bigint,
+    update_user        bigint,
+    is_deleted         boolean DEFAULT false NOT NULL,
+    completion_id      bigint NOT NULL,
+    completion_version integer NOT NULL,
+    create_role_code   varchar(32) NOT NULL,
+    failure_reason     varchar(1024) NOT NULL
+);
+
+CREATE INDEX idx_sales_order_posting_failure_completion
+    ON sales_order_posting_failure (completion_id, gmt_create DESC, id DESC);
+
+ALTER TABLE sales_order_posting_failure
+    ADD CONSTRAINT ck_sales_order_posting_failure_audit CHECK (
+        is_deleted = false AND (create_user IS NOT NULL OR create_role_code = 'SYSTEM')
+    );
+
+COMMENT ON TABLE sales_order_posting_failure IS '手动或自动入账失败后独立追加，不产生资金流水，成功结果见原收入流水';
+
+COMMENT ON COLUMN sales_order_posting_failure.id IS '主键';
+COMMENT ON COLUMN sales_order_posting_failure.gmt_create IS '创建时间';
+COMMENT ON COLUMN sales_order_posting_failure.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_order_posting_failure.create_user IS '创建者';
+COMMENT ON COLUMN sales_order_posting_failure.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_posting_failure.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_posting_failure.completion_id IS '完结记录 ID，关联 sales_order_completion';
+COMMENT ON COLUMN sales_order_posting_failure.completion_version IS '本次尝试使用的完结版本';
+COMMENT ON COLUMN sales_order_posting_failure.create_role_code IS '手动入账时的当前角色编码，自动任务为 SYSTEM';
+COMMENT ON COLUMN sales_order_posting_failure.failure_reason IS '供核对和重试的失败原因';
+
+-- F4 销售工资与代理佣金发放（5 张）
+CREATE TABLE sales_payroll (
+    id                  bigint NOT NULL PRIMARY KEY,
+    gmt_create          timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified        timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user         bigint,
+    update_user         bigint,
+    is_deleted          boolean DEFAULT false NOT NULL,
+    payroll_number      varchar(64) NOT NULL,
+    payout_month        date NOT NULL,
+    salesperson_id      bigint NOT NULL,
+    salesperson_name    varchar(128) NOT NULL,
+    original_payroll_id bigint,
+    supplement_reason   varchar(1024),
+    salesperson_version integer NOT NULL,
+    base_salary         numeric(20,6) NOT NULL,
+    commission_amount   numeric(20,6) NOT NULL,
+    amount              numeric(20,6) NOT NULL,
+    status              varchar(16) DEFAULT 'DRAFT' NOT NULL,
+    account_name        varchar(128),
+    bank_name           varchar(128),
+    account_no          varchar(64),
+    submitted_at        timestamp with time zone,
+    reviewed_by         bigint,
+    review_role_code    varchar(32),
+    reviewed_at         timestamp with time zone,
+    reject_reason       varchar(1024),
+    version             integer DEFAULT 0 NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_sales_payroll_number
+    ON sales_payroll (payroll_number);
+
+CREATE UNIQUE INDEX uk_sales_payroll_monthly
+    ON sales_payroll (salesperson_id, payout_month)
+    WHERE original_payroll_id IS NULL;
+
+CREATE INDEX idx_sales_payroll_month
+    ON sales_payroll (payout_month, status, id);
+
+ALTER TABLE sales_payroll
+    ADD CONSTRAINT ck_sales_payroll_month CHECK (
+        isfinite(payout_month) AND EXTRACT(DAY FROM payout_month) = 1 AND is_deleted = false
+    );
+
+ALTER TABLE sales_payroll
+    ADD CONSTRAINT ck_sales_payroll_amount CHECK (
+        amount >= 0 AND amount <> 'NaN'
+        AND base_salary BETWEEN 0 AND amount
+        AND commission_amount BETWEEN 0 AND amount
+        AND amount = base_salary + commission_amount
+        AND (original_payroll_id IS NULL OR base_salary = 0)
+        AND ((original_payroll_id IS NULL AND supplement_reason IS NULL)
+            OR (original_payroll_id IS NOT NULL AND original_payroll_id <> id
+                AND amount > 0 AND supplement_reason IS NOT NULL))
+    );
+
+ALTER TABLE sales_payroll
+    ADD CONSTRAINT ck_sales_payroll_review CHECK (
+        status IN ('DRAFT', 'PENDING', 'REJECTED', 'APPROVED')
+        AND (status = 'DRAFT' OR (submitted_at IS NOT NULL AND account_name IS NOT NULL
+            AND bank_name IS NOT NULL AND account_no IS NOT NULL))
+        AND (status NOT IN ('APPROVED', 'REJECTED') OR (reviewed_by IS NOT NULL
+            AND review_role_code IS NOT NULL AND reviewed_at IS NOT NULL))
+        AND (status <> 'REJECTED' OR reject_reason IS NOT NULL)
+    );
+
+COMMENT ON TABLE sales_payroll IS '销售员工资发放单，复核通过后按 PAYROLL 关联统一付款单，零应发无需付款';
+
+COMMENT ON COLUMN sales_payroll.id IS '主键';
+COMMENT ON COLUMN sales_payroll.gmt_create IS '创建时间';
+COMMENT ON COLUMN sales_payroll.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_payroll.create_user IS '创建者';
+COMMENT ON COLUMN sales_payroll.update_user IS '更新者';
+COMMENT ON COLUMN sales_payroll.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_payroll.payroll_number IS '工资发放单号';
+COMMENT ON COLUMN sales_payroll.payout_month IS '计划发放月份，固定保存当月首日，正常发放归集上月完结订单';
+COMMENT ON COLUMN sales_payroll.salesperson_id IS '销售员业务档案 ID，关联 salesperson';
+COMMENT ON COLUMN sales_payroll.salesperson_name IS '销售员名称快照';
+COMMENT ON COLUMN sales_payroll.original_payroll_id IS '正向补发所依据的原工资单 ID，正常月结为空';
+COMMENT ON COLUMN sales_payroll.supplement_reason IS '补发原因及依据';
+COMMENT ON COLUMN sales_payroll.salesperson_version IS '生成时读取基本工资的销售员档案版本';
+COMMENT ON COLUMN sales_payroll.base_salary IS '生成时的基本工资快照，显式 0 有效，补发为 0';
+COMMENT ON COLUMN sales_payroll.commission_amount IS '本单销售净提成合计，按逐单最终金额求和';
+COMMENT ON COLUMN sales_payroll.amount IS '应发工资，基本工资加销售净提成，固定 CNY';
+COMMENT ON COLUMN sales_payroll.status IS '核对及复核状态，DRAFT=待核对，PENDING=待复核，REJECTED=退回，APPROVED=已通过，实付进度回查付款及流水';
+COMMENT ON COLUMN sales_payroll.account_name IS '收款户名快照';
+COMMENT ON COLUMN sales_payroll.bank_name IS '开户银行快照';
+COMMENT ON COLUMN sales_payroll.account_no IS '收款账号快照，按文本保留前导零';
+COMMENT ON COLUMN sales_payroll.submitted_at IS '本次提交复核时间';
+COMMENT ON COLUMN sales_payroll.reviewed_by IS '复核人系统用户 ID';
+COMMENT ON COLUMN sales_payroll.review_role_code IS '复核时的当前角色编码';
+COMMENT ON COLUMN sales_payroll.reviewed_at IS '复核时间';
+COMMENT ON COLUMN sales_payroll.reject_reason IS '退回原因';
+COMMENT ON COLUMN sales_payroll.version IS '乐观锁版本';
+
+CREATE TABLE sales_payroll_item (
+    id               bigint NOT NULL PRIMARY KEY,
+    gmt_create       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified     timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user      bigint,
+    update_user      bigint,
+    is_deleted       boolean DEFAULT false NOT NULL,
+    payroll_id       bigint NOT NULL,
+    completion_id    bigint NOT NULL,
+    original_item_id bigint,
+    amount           numeric(20,6) NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_sales_payroll_item_completion
+    ON sales_payroll_item (completion_id)
+    WHERE original_item_id IS NULL;
+
+CREATE UNIQUE INDEX uk_sales_payroll_item_source
+    ON sales_payroll_item (payroll_id, completion_id);
+
+ALTER TABLE sales_payroll_item
+    ADD CONSTRAINT ck_sales_payroll_item_amount CHECK (
+        is_deleted = false AND amount >= 0 AND amount <> 'NaN'
+        AND (original_item_id IS NULL OR (original_item_id <> id AND amount > 0))
+    );
+
+COMMENT ON TABLE sales_payroll_item IS '销售员工资逐单来源，按已入账的完结记录归集，正向差额另行留痕';
+
+COMMENT ON COLUMN sales_payroll_item.id IS '主键';
+COMMENT ON COLUMN sales_payroll_item.gmt_create IS '创建时间';
+COMMENT ON COLUMN sales_payroll_item.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_payroll_item.create_user IS '创建者';
+COMMENT ON COLUMN sales_payroll_item.update_user IS '更新者';
+COMMENT ON COLUMN sales_payroll_item.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_payroll_item.payroll_id IS '所属工资发放单 ID，关联 sales_payroll';
+COMMENT ON COLUMN sales_payroll_item.completion_id IS '已入账的销售订单完结记录 ID，关联 sales_order_completion';
+COMMENT ON COLUMN sales_payroll_item.original_item_id IS '已归集来源的正向差额关联原明细 ID，首次归集时为空（含漏计补发）';
+COMMENT ON COLUMN sales_payroll_item.amount IS '本次归集的销售净提成，正向差额只记增量';
+
+CREATE TABLE agent_payout (
+    id                 bigint NOT NULL PRIMARY KEY,
+    gmt_create         timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user        bigint,
+    update_user        bigint,
+    is_deleted         boolean DEFAULT false NOT NULL,
+    payout_number      varchar(64) NOT NULL,
+    payout_month       date NOT NULL,
+    agent_id           bigint NOT NULL,
+    agent_name         varchar(128) NOT NULL,
+    original_payout_id bigint,
+    supplement_reason  varchar(1024),
+    amount             numeric(20,6) NOT NULL,
+    status             varchar(16) DEFAULT 'DRAFT' NOT NULL,
+    account_name       varchar(128),
+    bank_name          varchar(128),
+    account_no         varchar(64),
+    submitted_at       timestamp with time zone,
+    reviewed_by        bigint,
+    review_role_code   varchar(32),
+    reviewed_at        timestamp with time zone,
+    reject_reason      varchar(1024),
+    version            integer DEFAULT 0 NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_agent_payout_number
+    ON agent_payout (payout_number);
+
+CREATE UNIQUE INDEX uk_agent_payout_monthly
+    ON agent_payout (agent_id, payout_month)
+    WHERE original_payout_id IS NULL;
+
+CREATE INDEX idx_agent_payout_month
+    ON agent_payout (payout_month, status, id);
+
+ALTER TABLE agent_payout
+    ADD CONSTRAINT ck_agent_payout_month CHECK (
+        isfinite(payout_month) AND EXTRACT(DAY FROM payout_month) = 1 AND is_deleted = false
+    );
+
+ALTER TABLE agent_payout
+    ADD CONSTRAINT ck_agent_payout_amount CHECK (
+        amount >= 0 AND amount <> 'NaN'
+        AND ((original_payout_id IS NULL AND supplement_reason IS NULL)
+            OR (original_payout_id IS NOT NULL AND original_payout_id <> id
+                AND amount > 0 AND supplement_reason IS NOT NULL))
+    );
+
+ALTER TABLE agent_payout
+    ADD CONSTRAINT ck_agent_payout_review CHECK (
+        status IN ('DRAFT', 'PENDING', 'REJECTED', 'APPROVED')
+        AND (status = 'DRAFT' OR (submitted_at IS NOT NULL AND account_name IS NOT NULL
+            AND bank_name IS NOT NULL AND account_no IS NOT NULL))
+        AND (status NOT IN ('APPROVED', 'REJECTED') OR (reviewed_by IS NOT NULL
+            AND review_role_code IS NOT NULL AND reviewed_at IS NOT NULL))
+        AND (status <> 'REJECTED' OR reject_reason IS NOT NULL)
+    );
+
+COMMENT ON TABLE agent_payout IS '代理佣金发放单，复核通过后按 COMMISSION 关联统一付款单，零应发无需付款';
+
+COMMENT ON COLUMN agent_payout.id IS '主键';
+COMMENT ON COLUMN agent_payout.gmt_create IS '创建时间';
+COMMENT ON COLUMN agent_payout.gmt_modified IS '更新时间';
+COMMENT ON COLUMN agent_payout.create_user IS '创建者';
+COMMENT ON COLUMN agent_payout.update_user IS '更新者';
+COMMENT ON COLUMN agent_payout.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN agent_payout.payout_number IS '佣金发放单号';
+COMMENT ON COLUMN agent_payout.payout_month IS '计划发放月份，固定保存当月首日，正常发放归集上月完结订单';
+COMMENT ON COLUMN agent_payout.agent_id IS '代理业务档案 ID，关联 agent';
+COMMENT ON COLUMN agent_payout.agent_name IS '代理名称快照';
+COMMENT ON COLUMN agent_payout.original_payout_id IS '正向补发所依据的原佣金单 ID，正常月结为空';
+COMMENT ON COLUMN agent_payout.supplement_reason IS '补发原因及依据';
+COMMENT ON COLUMN agent_payout.amount IS '应发佣金，逐单最终金额求和，固定 CNY';
+COMMENT ON COLUMN agent_payout.status IS '核对及复核状态，DRAFT=待核对，PENDING=待复核，REJECTED=退回，APPROVED=已通过，实付进度回查付款及流水';
+COMMENT ON COLUMN agent_payout.account_name IS '收款户名快照';
+COMMENT ON COLUMN agent_payout.bank_name IS '开户银行快照';
+COMMENT ON COLUMN agent_payout.account_no IS '收款账号快照，按文本保留前导零';
+COMMENT ON COLUMN agent_payout.submitted_at IS '本次提交复核时间';
+COMMENT ON COLUMN agent_payout.reviewed_by IS '复核人系统用户 ID';
+COMMENT ON COLUMN agent_payout.review_role_code IS '复核时的当前角色编码';
+COMMENT ON COLUMN agent_payout.reviewed_at IS '复核时间';
+COMMENT ON COLUMN agent_payout.reject_reason IS '退回原因';
+COMMENT ON COLUMN agent_payout.version IS '乐观锁版本';
+
+CREATE TABLE agent_payout_item (
+    id               bigint NOT NULL PRIMARY KEY,
+    gmt_create       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified     timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user      bigint,
+    update_user      bigint,
+    is_deleted       boolean DEFAULT false NOT NULL,
+    payout_id        bigint NOT NULL,
+    completion_id    bigint NOT NULL,
+    original_item_id bigint,
+    amount           numeric(20,6) NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_agent_payout_item_completion
+    ON agent_payout_item (completion_id)
+    WHERE original_item_id IS NULL;
+
+CREATE UNIQUE INDEX uk_agent_payout_item_source
+    ON agent_payout_item (payout_id, completion_id);
+
+ALTER TABLE agent_payout_item
+    ADD CONSTRAINT ck_agent_payout_item_amount CHECK (
+        is_deleted = false AND amount >= 0 AND amount <> 'NaN'
+        AND (original_item_id IS NULL OR (original_item_id <> id AND amount > 0))
+    );
+
+COMMENT ON TABLE agent_payout_item IS '代理佣金逐单来源，按已入账的完结记录归集，正向差额另行留痕';
+
+COMMENT ON COLUMN agent_payout_item.id IS '主键';
+COMMENT ON COLUMN agent_payout_item.gmt_create IS '创建时间';
+COMMENT ON COLUMN agent_payout_item.gmt_modified IS '更新时间';
+COMMENT ON COLUMN agent_payout_item.create_user IS '创建者';
+COMMENT ON COLUMN agent_payout_item.update_user IS '更新者';
+COMMENT ON COLUMN agent_payout_item.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN agent_payout_item.payout_id IS '所属佣金发放单 ID，关联 agent_payout';
+COMMENT ON COLUMN agent_payout_item.completion_id IS '已入账的销售订单完结记录 ID，关联 sales_order_completion';
+COMMENT ON COLUMN agent_payout_item.original_item_id IS '已归集来源的正向差额关联原明细 ID，首次归集时为空（含漏计补发）';
+COMMENT ON COLUMN agent_payout_item.amount IS '本次归集的代理佣金，A1、A2 取完结记录冻结的六位中间值，正向差额只记增量';
+
+CREATE TABLE personnel_payout_change (
+    id                 bigint NOT NULL PRIMARY KEY,
+    gmt_create         timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user        bigint,
+    update_user        bigint,
+    is_deleted         boolean DEFAULT false NOT NULL,
+    payout_type        varchar(16) NOT NULL,
+    payout_month       date NOT NULL,
+    payee_id           bigint,
+    payout_id          bigint,
+    payout_version     integer,
+    failure_reason     varchar(1024),
+    action             varchar(32) NOT NULL,
+    operator_role_code varchar(32) NOT NULL,
+    before_data        jsonb,
+    after_data         jsonb NOT NULL,
+    request_id         uuid,
+    request_hash       varchar(64)
+);
+
+CREATE UNIQUE INDEX uk_personnel_payout_change_version
+    ON personnel_payout_change (payout_type, payout_id, payout_version)
+    WHERE failure_reason IS NULL;
+
+-- 整单实付成功与流水同事务写入，不同执行 ID 也不能重复发放。
+CREATE UNIQUE INDEX uk_personnel_payout_change_paid
+    ON personnel_payout_change (payout_type, payout_id)
+    WHERE action = 'PAID' AND failure_reason IS NULL;
+
+CREATE UNIQUE INDEX uk_personnel_payout_change_request
+    ON personnel_payout_change (create_user, request_id)
+    WHERE request_id IS NOT NULL;
+
+CREATE INDEX idx_personnel_payout_change_failure
+    ON personnel_payout_change (payout_type, payout_month, gmt_create DESC, id DESC)
+    WHERE failure_reason IS NOT NULL;
+
+ALTER TABLE personnel_payout_change
+    ADD CONSTRAINT ck_personnel_payout_change_source CHECK (
+        is_deleted = false AND (create_user IS NOT NULL OR operator_role_code = 'SYSTEM')
+        AND payout_type IN ('PAYROLL', 'COMMISSION')
+        AND isfinite(payout_month) AND EXTRACT(DAY FROM payout_month) = 1
+        AND ((payout_id IS NOT NULL AND payout_version IS NOT NULL AND payee_id IS NOT NULL)
+            OR (payout_id IS NULL AND payout_version IS NULL AND failure_reason IS NOT NULL))
+    );
+
+ALTER TABLE personnel_payout_change
+    ADD CONSTRAINT ck_personnel_payout_change_snapshot CHECK (
+        jsonb_typeof(after_data) = 'object'
+        AND (before_data IS NULL OR jsonb_typeof(before_data) = 'object')
+    );
+
+ALTER TABLE personnel_payout_change
+    ADD CONSTRAINT ck_personnel_payout_change_request CHECK (
+        (request_id IS NULL AND request_hash IS NULL)
+        OR (request_id IS NOT NULL AND request_hash IS NOT NULL AND create_user IS NOT NULL)
+    );
+
+COMMENT ON TABLE personnel_payout_change IS '人员发放操作历史及生成失败记录，只追加，失败不生成半份发放单';
+
+COMMENT ON COLUMN personnel_payout_change.id IS '主键';
+COMMENT ON COLUMN personnel_payout_change.gmt_create IS '创建时间';
+COMMENT ON COLUMN personnel_payout_change.gmt_modified IS '更新时间';
+COMMENT ON COLUMN personnel_payout_change.create_user IS '创建者';
+COMMENT ON COLUMN personnel_payout_change.update_user IS '更新者';
+COMMENT ON COLUMN personnel_payout_change.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN personnel_payout_change.payout_type IS 'PAYROLL=销售工资，COMMISSION=代理佣金';
+COMMENT ON COLUMN personnel_payout_change.payout_month IS '发放月首日，生成失败时仍保留';
+COMMENT ON COLUMN personnel_payout_change.payee_id IS '销售员或代理业务档案 ID，整月任务失败时可为空';
+COMMENT ON COLUMN personnel_payout_change.payout_id IS '对应 sales_payroll 或 agent_payout 的主键，生成失败时为空';
+COMMENT ON COLUMN personnel_payout_change.payout_version IS '操作后的发放单版本，生成失败时为空';
+COMMENT ON COLUMN personnel_payout_change.failure_reason IS '失败原因，成功为空';
+COMMENT ON COLUMN personnel_payout_change.action IS '业务操作编码，PAID 表示整单实付成功';
+COMMENT ON COLUMN personnel_payout_change.operator_role_code IS '当前角色编码，自动任务为 SYSTEM';
+COMMENT ON COLUMN personnel_payout_change.before_data IS '操作前快照';
+COMMENT ON COLUMN personnel_payout_change.after_data IS '操作后快照，包含操作结果及关联单据依据';
+COMMENT ON COLUMN personnel_payout_change.request_id IS '人工提交的幂等键，仅主操作记录保存';
+COMMENT ON COLUMN personnel_payout_change.request_hash IS '规范化请求内容的 SHA-256 摘要，与请求键成对保存';
+
+-- F5 销售订单问题、损失确认与赔付追溯（5 张）
+CREATE TABLE sales_order_problem (
+    id                   bigint NOT NULL PRIMARY KEY,
+    gmt_create           timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified         timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user          bigint,
+    update_user          bigint,
+    is_deleted           boolean DEFAULT false NOT NULL,
+    problem_number       varchar(64) NOT NULL,
+    order_id             bigint NOT NULL,
+    title                varchar(256) NOT NULL,
+    problem_type         varchar(32),
+    discovered_date      date NOT NULL,
+    description          text NOT NULL,
+    cause                text NOT NULL,
+    resolution           text,
+    original_loss_amount numeric(20,6),
+    status               varchar(16) DEFAULT 'DRAFT' NOT NULL,
+    void_reason          varchar(1024),
+    version              integer DEFAULT 0 NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_sales_order_problem_number
+    ON sales_order_problem (problem_number);
+
+CREATE INDEX idx_sales_order_problem_order
+    ON sales_order_problem (order_id, id);
+
+CREATE INDEX idx_sales_order_problem_discovered
+    ON sales_order_problem (discovered_date DESC, id DESC);
+
+ALTER TABLE sales_order_problem
+    ADD CONSTRAINT ck_sales_order_problem_loss CHECK (
+        original_loss_amount >= 0 AND original_loss_amount <> 'NaN'
+    );
+
+ALTER TABLE sales_order_problem
+    ADD CONSTRAINT ck_sales_order_problem_status CHECK (
+        status IN ('DRAFT', 'PROCESSING', 'CLOSED', 'VOIDED') AND is_deleted = false
+        AND (status <> 'VOIDED' OR void_reason IS NOT NULL)
+        AND (status <> 'CLOSED' OR resolution IS NOT NULL)
+    );
+
+COMMENT ON TABLE sales_order_problem IS '销售订单问题单，一张原订单可关联多张问题单，处理进度与财务确认、实付分别读取';
+
+COMMENT ON COLUMN sales_order_problem.id IS '主键';
+COMMENT ON COLUMN sales_order_problem.gmt_create IS '创建时间';
+COMMENT ON COLUMN sales_order_problem.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_order_problem.create_user IS '创建者';
+COMMENT ON COLUMN sales_order_problem.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_problem.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_problem.problem_number IS '问题单号';
+COMMENT ON COLUMN sales_order_problem.order_id IS '原销售订单 ID，关联 sales_order，首次财务确认后锁定';
+COMMENT ON COLUMN sales_order_problem.title IS '问题标题';
+COMMENT ON COLUMN sales_order_problem.problem_type IS '问题类型编码';
+COMMENT ON COLUMN sales_order_problem.discovered_date IS '发现日期';
+COMMENT ON COLUMN sales_order_problem.description IS '问题描述';
+COMMENT ON COLUMN sales_order_problem.cause IS '产生原因，尚未查明时可填写待核实';
+COMMENT ON COLUMN sales_order_problem.resolution IS '处理说明';
+COMMENT ON COLUMN sales_order_problem.original_loss_amount IS '原订单币种损失，空表示未记录，仅作溯源，不换算或计入人民币损失';
+COMMENT ON COLUMN sales_order_problem.status IS '处理状态，DRAFT=草稿，PROCESSING=处理中，CLOSED=已关闭，VOIDED=已作废';
+COMMENT ON COLUMN sales_order_problem.void_reason IS '作废原因';
+COMMENT ON COLUMN sales_order_problem.version IS '乐观锁版本';
+
+CREATE TABLE sales_order_problem_revision (
+    id                       bigint NOT NULL PRIMARY KEY,
+    gmt_create               timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified             timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user              bigint,
+    update_user              bigint,
+    is_deleted               boolean DEFAULT false NOT NULL,
+    problem_id               bigint NOT NULL,
+    previous_revision_id     bigint,
+    change_reason            varchar(1024),
+    status                   varchar(16) DEFAULT 'DRAFT' NOT NULL,
+    loss_amount              numeric(20,6),
+    new_loss_amount          numeric(20,6),
+    loss_remark              varchar(1024),
+    compensation_amount      numeric(20,6) DEFAULT 0 NOT NULL,
+    compensation_remark      varchar(1024),
+    deduction_amount         numeric(20,6) DEFAULT 0 NOT NULL,
+    deduction_salesperson_id bigint,
+    deduction_reason         varchar(1024),
+    deduction_basis          varchar(1024),
+    confirmed_by             bigint,
+    confirm_role_code        varchar(32),
+    confirmed_at             timestamp with time zone,
+    version                  integer DEFAULT 0 NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_sales_order_problem_revision_confirmed
+    ON sales_order_problem_revision (problem_id)
+    WHERE status = 'CONFIRMED';
+
+CREATE UNIQUE INDEX uk_sales_order_problem_revision_draft
+    ON sales_order_problem_revision (problem_id)
+    WHERE status = 'DRAFT';
+
+CREATE INDEX idx_sales_order_problem_revision_history
+    ON sales_order_problem_revision (problem_id, gmt_create DESC, id DESC);
+
+ALTER TABLE sales_order_problem_revision
+    ADD CONSTRAINT ck_sales_order_problem_revision_source CHECK (
+        is_deleted = false AND (previous_revision_id IS NULL
+            OR (previous_revision_id <> id AND change_reason IS NOT NULL))
+    );
+
+ALTER TABLE sales_order_problem_revision
+    ADD CONSTRAINT ck_sales_order_problem_revision_confirmation CHECK (
+        status IN ('DRAFT', 'CONFIRMED', 'SUPERSEDED', 'VOIDED')
+        AND ((status IN ('DRAFT', 'VOIDED')
+                AND confirmed_by IS NULL AND confirm_role_code IS NULL AND confirmed_at IS NULL)
+            OR (status <> 'DRAFT' AND confirmed_by IS NOT NULL AND confirm_role_code IS NOT NULL
+                AND confirmed_at IS NOT NULL AND loss_amount IS NOT NULL AND new_loss_amount IS NOT NULL))
+    );
+
+ALTER TABLE sales_order_problem_revision
+    ADD CONSTRAINT ck_sales_order_problem_revision_amount CHECK (
+        (loss_amount IS NOT NULL AND loss_amount >= 0 AND loss_amount <> 'NaN'
+            AND (new_loss_amount IS NULL OR new_loss_amount BETWEEN 0 AND loss_amount)
+            AND compensation_amount BETWEEN 0 AND loss_amount
+            AND deduction_amount BETWEEN 0 AND loss_amount)
+        OR (loss_amount IS NULL AND new_loss_amount IS NULL
+            AND compensation_amount = 0 AND deduction_amount = 0)
+    );
+
+ALTER TABLE sales_order_problem_revision
+    ADD CONSTRAINT ck_sales_order_problem_revision_deduction CHECK (
+        (deduction_amount = 0 AND deduction_salesperson_id IS NULL
+            AND deduction_reason IS NULL AND deduction_basis IS NULL)
+        OR (deduction_amount > 0 AND deduction_salesperson_id IS NOT NULL
+            AND deduction_reason IS NOT NULL AND deduction_basis IS NOT NULL)
+    );
+
+COMMENT ON TABLE sales_order_problem_revision IS '问题单财务版本，待确认变更保留原生效版本，重新确认后仅新版本生效';
+
+COMMENT ON COLUMN sales_order_problem_revision.id IS '主键';
+COMMENT ON COLUMN sales_order_problem_revision.gmt_create IS '创建时间';
+COMMENT ON COLUMN sales_order_problem_revision.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_order_problem_revision.create_user IS '创建者';
+COMMENT ON COLUMN sales_order_problem_revision.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_problem_revision.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_problem_revision.problem_id IS '问题单 ID，关联 sales_order_problem';
+COMMENT ON COLUMN sales_order_problem_revision.previous_revision_id IS '本次变更所依据的已确认版本 ID，首次确认前为空';
+COMMENT ON COLUMN sales_order_problem_revision.change_reason IS '修改已确认损失、赔付额度或扣成决定的原因';
+COMMENT ON COLUMN sales_order_problem_revision.status IS 'DRAFT=待确认，CONFIRMED=当前生效，SUPERSEDED=已被替代，VOIDED=已作废';
+COMMENT ON COLUMN sales_order_problem_revision.loss_amount IS '确认损失总额 CNY，待确认时可为空，确认时须显式填写，允许为零';
+COMMENT ON COLUMN sales_order_problem_revision.new_loss_amount IS '本版本新增计入经营结果的 CNY 损失，排除已计损来源';
+COMMENT ON COLUMN sales_order_problem_revision.loss_remark IS '损失组成及核对说明';
+COMMENT ON COLUMN sales_order_problem_revision.compensation_amount IS '确认赔付总额 CNY，0 表示无需赔付，属于确认损失的一部分';
+COMMENT ON COLUMN sales_order_problem_revision.compensation_remark IS '赔付说明';
+COMMENT ON COLUMN sales_order_problem_revision.deduction_amount IS '例外拟扣销售提成 CNY，0 表示不扣，正数仅表示待处理，不抵减新增损失';
+COMMENT ON COLUMN sales_order_problem_revision.deduction_salesperson_id IS '例外责任销售员 ID，须为原订单冻结销售员';
+COMMENT ON COLUMN sales_order_problem_revision.deduction_reason IS '例外拟扣原因';
+COMMENT ON COLUMN sales_order_problem_revision.deduction_basis IS '例外拟扣依据';
+COMMENT ON COLUMN sales_order_problem_revision.confirmed_by IS '财务确认人系统用户 ID';
+COMMENT ON COLUMN sales_order_problem_revision.confirm_role_code IS '财务确认时的当前角色编码';
+COMMENT ON COLUMN sales_order_problem_revision.confirmed_at IS '财务确认时间，版本替代后保留';
+COMMENT ON COLUMN sales_order_problem_revision.version IS '乐观锁版本';
+
+CREATE TABLE sales_order_problem_loss_item (
+    id           bigint NOT NULL PRIMARY KEY,
+    gmt_create   timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user  bigint,
+    update_user  bigint,
+    is_deleted   boolean DEFAULT false NOT NULL,
+    revision_id  bigint NOT NULL,
+    description  varchar(1024) NOT NULL,
+    amount       numeric(20,6) NOT NULL,
+    source_type  varchar(32),
+    source_id    bigint,
+    sort_order   integer DEFAULT 0 NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_sales_order_problem_loss_item_source
+    ON sales_order_problem_loss_item (revision_id, source_type, source_id)
+    WHERE source_id IS NOT NULL AND is_deleted = false;
+
+CREATE INDEX idx_sales_order_problem_loss_item_revision
+    ON sales_order_problem_loss_item (revision_id, sort_order, id)
+    WHERE is_deleted = false;
+
+ALTER TABLE sales_order_problem_loss_item
+    ADD CONSTRAINT ck_sales_order_problem_loss_item_amount CHECK (
+        amount > 0 AND amount <> 'NaN'
+    );
+
+ALTER TABLE sales_order_problem_loss_item
+    ADD CONSTRAINT ck_sales_order_problem_loss_item_source CHECK (
+        (source_type IS NULL) = (source_id IS NULL)
+    );
+
+COMMENT ON TABLE sales_order_problem_loss_item IS '问题单财务版本的损失组成，有已计损来源的明细只作引用，不再扣减经营结果';
+
+COMMENT ON COLUMN sales_order_problem_loss_item.id IS '主键';
+COMMENT ON COLUMN sales_order_problem_loss_item.gmt_create IS '创建时间';
+COMMENT ON COLUMN sales_order_problem_loss_item.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_order_problem_loss_item.create_user IS '创建者';
+COMMENT ON COLUMN sales_order_problem_loss_item.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_problem_loss_item.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_problem_loss_item.revision_id IS '所属财务版本 ID，关联 sales_order_problem_revision';
+COMMENT ON COLUMN sales_order_problem_loss_item.description IS '费用或损失项目及来源说明';
+COMMENT ON COLUMN sales_order_problem_loss_item.amount IS '本项损失金额 CNY，计入确认总额，零损失无需明细';
+COMMENT ON COLUMN sales_order_problem_loss_item.source_type IS '已计损来源类型，如原结算、订单成本、采购或其他问题损失明细，新增损失为空';
+COMMENT ON COLUMN sales_order_problem_loss_item.source_id IS '已计损来源主键，与来源类型成对保存，新增损失为空';
+COMMENT ON COLUMN sales_order_problem_loss_item.sort_order IS '展示顺序，同值按主键排序';
+
+CREATE TABLE sales_order_problem_attachment (
+    id            bigint NOT NULL PRIMARY KEY,
+    gmt_create    timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified  timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user   bigint,
+    update_user   bigint,
+    is_deleted    boolean DEFAULT false NOT NULL,
+    problem_id    bigint NOT NULL,
+    attachment_id bigint NOT NULL,
+    sort_order    integer DEFAULT 0 NOT NULL
+);
+
+CREATE UNIQUE INDEX uk_sales_order_problem_attachment_file
+    ON sales_order_problem_attachment (problem_id, attachment_id)
+    WHERE is_deleted = false;
+
+CREATE INDEX idx_sales_order_problem_attachment_file
+    ON sales_order_problem_attachment (attachment_id);
+
+COMMENT ON TABLE sales_order_problem_attachment IS '问题说明、处理及核对依据附件，实际赔付回单由资金流水关联';
+
+COMMENT ON COLUMN sales_order_problem_attachment.id IS '主键';
+COMMENT ON COLUMN sales_order_problem_attachment.gmt_create IS '创建时间';
+COMMENT ON COLUMN sales_order_problem_attachment.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_order_problem_attachment.create_user IS '创建者';
+COMMENT ON COLUMN sales_order_problem_attachment.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_problem_attachment.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_problem_attachment.problem_id IS '问题单 ID，关联 sales_order_problem';
+COMMENT ON COLUMN sales_order_problem_attachment.attachment_id IS '已上传的附件 ID，关联 attachment';
+COMMENT ON COLUMN sales_order_problem_attachment.sort_order IS '展示顺序，同值按主键排序';
+
+CREATE TABLE sales_order_problem_change (
+    id                 bigint NOT NULL PRIMARY KEY,
+    gmt_create         timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    gmt_modified       timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    create_user        bigint,
+    update_user        bigint,
+    is_deleted         boolean DEFAULT false NOT NULL,
+    problem_id         bigint NOT NULL,
+    problem_version    integer NOT NULL,
+    revision_id        bigint,
+    action             varchar(32) NOT NULL,
+    operator_role_code varchar(32) NOT NULL,
+    before_data        jsonb,
+    after_data         jsonb NOT NULL,
+    request_id         uuid,
+    request_hash       varchar(64)
+);
+
+CREATE UNIQUE INDEX uk_sales_order_problem_change_version
+    ON sales_order_problem_change (problem_id, problem_version);
+
+CREATE UNIQUE INDEX uk_sales_order_problem_change_request
+    ON sales_order_problem_change (create_user, request_id)
+    WHERE request_id IS NOT NULL;
+
+ALTER TABLE sales_order_problem_change
+    ADD CONSTRAINT ck_sales_order_problem_change_operator CHECK (
+        create_user IS NOT NULL AND is_deleted = false
+    );
+
+ALTER TABLE sales_order_problem_change
+    ADD CONSTRAINT ck_sales_order_problem_change_snapshot CHECK (
+        jsonb_typeof(after_data) = 'object'
+        AND (before_data IS NULL OR jsonb_typeof(before_data) = 'object')
+    );
+
+ALTER TABLE sales_order_problem_change
+    ADD CONSTRAINT ck_sales_order_problem_change_request CHECK (
+        (request_id IS NULL AND request_hash IS NULL)
+        OR (request_id IS NOT NULL AND request_hash IS NOT NULL AND create_user IS NOT NULL)
+    );
+
+COMMENT ON TABLE sales_order_problem_change IS '问题单操作历史，登记、财务确认、赔付安排、关闭及作废均按问题单版本追加';
+
+COMMENT ON COLUMN sales_order_problem_change.id IS '主键';
+COMMENT ON COLUMN sales_order_problem_change.gmt_create IS '创建时间';
+COMMENT ON COLUMN sales_order_problem_change.gmt_modified IS '更新时间';
+COMMENT ON COLUMN sales_order_problem_change.create_user IS '创建者';
+COMMENT ON COLUMN sales_order_problem_change.update_user IS '更新者';
+COMMENT ON COLUMN sales_order_problem_change.is_deleted IS '是否删除(false:否; true:是)';
+COMMENT ON COLUMN sales_order_problem_change.problem_id IS '问题单 ID，关联 sales_order_problem';
+COMMENT ON COLUMN sales_order_problem_change.problem_version IS '操作后的问题单版本';
+COMMENT ON COLUMN sales_order_problem_change.revision_id IS '本次操作涉及的财务版本 ID，安排赔付时记录其额度依据';
+COMMENT ON COLUMN sales_order_problem_change.action IS '业务操作编码';
+COMMENT ON COLUMN sales_order_problem_change.operator_role_code IS '操作时的当前角色编码';
+COMMENT ON COLUMN sales_order_problem_change.before_data IS '操作前快照';
+COMMENT ON COLUMN sales_order_problem_change.after_data IS '操作后快照，包含操作结果及关联单据依据';
+COMMENT ON COLUMN sales_order_problem_change.request_id IS '人工提交的幂等键，仅主操作记录保存';
+COMMENT ON COLUMN sales_order_problem_change.request_hash IS '规范化请求内容的 SHA-256 摘要，与请求键成对保存';
