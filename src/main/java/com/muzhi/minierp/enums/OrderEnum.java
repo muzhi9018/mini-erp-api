@@ -416,7 +416,8 @@ public interface OrderEnum {
 
         ORDER("ORDER", "订单"),
         ORDER_ITEM("ORDER_ITEM", "商品行"),
-        PAYMENT("PAYMENT", "客户收款");
+        PAYMENT("PAYMENT", "客户收款"),
+        COMPLETION("COMPLETION", "完结记录");
 
         private final String code;
 
@@ -440,7 +441,8 @@ public interface OrderEnum {
         UPDATE("UPDATE", "修改收款"),
         APPROVE("APPROVE", "通过"),
         REJECT("REJECT", "驳回"),
-        VOID("VOID", "作废收款");
+        VOID("VOID", "作废收款"),
+        REVISE("REVISE", "入账前修订");
 
         private final String code;
 

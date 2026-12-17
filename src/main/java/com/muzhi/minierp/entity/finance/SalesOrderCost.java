@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.muzhi.minierp.model.finance.CompletionCostSnapshot;
+import io.github.linpeilie.annotations.AutoMapper;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -27,6 +29,7 @@ import java.time.OffsetDateTime;
 @Setter
 @ToString
 @TableName("sales_order_cost")
+@AutoMapper(target = CompletionCostSnapshot.class, reverseConvertGenerate = false)
 public class SalesOrderCost implements Serializable {
 
     @Serial

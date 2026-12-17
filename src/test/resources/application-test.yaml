@@ -1,0 +1,39 @@
+spring:
+  main:
+    banner-mode: off
+  datasource:
+    type: com.zaxxer.hikari.HikariDataSource
+    driver-class-name: org.postgresql.Driver
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+
+order:
+  posting:
+    enabled: false
+    retry-cooldown-seconds: 0
+    batch-size: 100
+    max-batches: 10
+
+vault:
+  enabled: false
+
+oss:
+  access-key: test-access
+  secret-key: test-secret
+  bucket-name: test-bucket
+  internal-endpoint: http://127.0.0.1:9000
+  external-endpoint: http://127.0.0.1:9000
+
+security:
+  jwt:
+    issuer: http://localhost
+    secret: dGVzdC1zZWNyZXQtdGVzdC1zZWNyZXQtdGVzdC1zZWNyZXQtdGVzdC1zZWNyZXQ=
+    expire-minutes: 60
+
+logging:
+  level:
+    root: WARN
+    com.muzhi.minierp: WARN
+    com.muzhi.minierp.mapper: WARN

@@ -23,7 +23,8 @@
         SELECT md5(CONCAT(#{orderId}, ':',
             COALESCE(string_agg(finance_state.value, ',' ORDER BY finance_state.value), '')))
         FROM (
-            SELECT CONCAT('cost:', id, ':', gmt_modified, ':', amount) AS value
+            SELECT CONCAT('cost:', id, ':', gmt_modified, ':', amount, ':', source, ':',
+                COALESCE(purchase_order_id::text, ''), ':', cost_item_id) AS value
             FROM sales_order_cost
             WHERE order_id = #{orderId} AND is_deleted = false
             UNION ALL
@@ -70,6 +71,22 @@
             SELECT CONCAT('ft:', ft.id, ':', ft.version, ':', ft.status, ':', ft.amount) AS value
             FROM fund_transaction ft
             WHERE ft.order_id = #{orderId} AND ft.is_deleted = false
+            UNION ALL
+            SELECT CONCAT('so:', so.id, ':', so.salesperson_id, ':',
+                COALESCE(so.agent_id::text, ''), ':', so.salesperson_commission_rate, ':',
+                COALESCE(so.agent_commission_share_rate::text, ''), ':',
+                COALESCE(so.agent_profit_share_rate::text, ''), ':', so.total_amount, ':', so.tax_amount, ':',
+                so.order_number, ':', COALESCE(so.customer_name, '')) AS value
+            FROM sales_order so
+            WHERE so.id = #{orderId} AND so.is_deleted = false
+            UNION ALL
+            SELECT CONCAT('account:', a.id, ':', a.version, ':', a.status, ':', a.purpose, ':', a.currency, ':',
+                a.is_deleted::text, ':', COALESCE(CAST(o.cutoff_at AS text), ''), ':',
+                COALESCE(CAST(o.opening_balance AS text), ''), ':', COALESCE(o.is_deleted::text, '')) AS value
+            FROM company_account a
+            LEFT JOIN company_account_opening o
+                ON o.account_id = a.id
+            WHERE a.id = #{accountId}
         ) finance_state
     </select>
 

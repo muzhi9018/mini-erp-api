@@ -7,8 +7,10 @@ import com.muzhi.minierp.util.Assert;
 import com.muzhi.minierp.vo.finance.CompanyAccountOpeningVO;
 import com.muzhi.minierp.vo.finance.CompanyAccountReconciliationVO;
 import com.muzhi.minierp.vo.finance.CompanyAccountVO;
+import com.muzhi.minierp.vo.finance.CommissionQueryVO;
 import com.muzhi.minierp.vo.finance.CostItemVO;
 import com.muzhi.minierp.vo.finance.FundTransactionVO;
+import com.muzhi.minierp.vo.finance.OrderPostingVO;
 import com.muzhi.minierp.vo.finance.SalesOrderCompletionVO;
 import com.muzhi.minierp.vo.finance.SalesOrderCostVO;
 import com.muzhi.minierp.vo.finance.SalesOrderPaymentVO;
@@ -24,7 +26,7 @@ import java.util.UUID;
 
 /**
  * <p>
- * 收款账户、成本项、收款、订单成本与完结 HTTP 边界的参数校验。
+ * 收款账户、成本项、收款、订单成本、完结及提成查询 HTTP 边界的参数校验。
  * </p>
  *
  * @author Mr.Muzhi
@@ -174,6 +176,12 @@ public final class FinanceValidation {
         Assert.isNull(form, "order.completion.form-required", "请提交完结信息");
         FinanceValidation.id(form.getOrderId());
         Assert.isNull(form.getOrderId(), "order.completion.order-required", "请指定所属订单");
+        FinanceValidation.require(form.getAccountId(), "order.completion.account-required", "请选择公司入账账户");
+        Assert.isNull(form.getSettledAt(), "order.completion.settled-at-required", "请填写实际结算时间");
+        boolean future = form.getSettledAt() != null && form.getSettledAt().isAfter(OffsetDateTime.now());
+        Assert.isTrue(future, "order.completion.settled-at-future", "实际结算时间不能晚于当前时间");
+        FinanceValidation.text(form.getSettlementRemark(), 1024);
+        FinanceValidation.text(form.getRevisionReason(), 1024);
         BigDecimal settlement = form.getSettlementAmount();
         boolean invalidSettlement = settlement == null || settlement.signum() < 0
                 || settlement.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0
@@ -185,6 +193,7 @@ public final class FinanceValidation {
                 || rate.compareTo(new BigDecimal("100000000000000")) >= 0
                 || rate.stripTrailingZeros().scale() > 6);
         Assert.isTrue(invalidRate, "order.completion.rate-invalid", "参考汇率必须为正数，最多六位小数");
+        FinanceValidation.completionAttachments(form.getAttachmentIds());
     }
 
     /**
@@ -195,6 +204,104 @@ public final class FinanceValidation {
         String previewVersion = form.getPreviewVersion();
         boolean invalid = previewVersion == null || !previewVersion.matches("[0-9a-f]{32}");
         Assert.isTrue(invalid, "order.completion.preview-required", "请先预览并确认完结结果");
+    }
+
+    /**
+     * 校验入账前修订预览，期望完结版本及可选人工成本清单必须明确。
+     */
+    public static void completionRevisionPreview(SalesOrderCompletionVO form) {
+        FinanceValidation.completion(form);
+        FinanceValidation.completionVersion(form.getVersion());
+        if (form.getManualCosts() == null) {
+            return;
+        }
+        for (SalesOrderCostVO cost : form.getManualCosts()) {
+            Assert.isNull(cost, "order.completion.manual-cost-invalid", "人工成本明细不能为空");
+            if (cost.getId() != null) {
+                Assert.isTrue(cost.getId() <= 0, "order.completion.manual-cost-invalid",
+                        "人工成本记录 ID 无效");
+            }
+            FinanceValidation.require(cost.getCostItemId(), "order.completion.manual-cost-invalid",
+                    "请选择人工成本项");
+            FinanceValidation.amount(cost.getAmount(), false, "order.completion.manual-cost-invalid",
+                    "人工成本金额必须大于 0，最多两位小数");
+            FinanceValidation.text(cost.getRemark(), 1024);
+        }
+    }
+
+    /**
+     * 校验正式修订提交，必须携带修订预览摘要和修订原因。
+     */
+    public static void completionRevision(SalesOrderCompletionVO form) {
+        FinanceValidation.completionRevisionPreview(form);
+        String previewVersion = form.getPreviewVersion();
+        boolean invalidPreview = previewVersion == null || !previewVersion.matches("[0-9a-f]{32}");
+        Assert.isTrue(invalidPreview, "order.completion.preview-required", "请先预览并确认修订结果");
+        String reason = form.getRevisionReason();
+        boolean missing = reason == null || reason.isBlank();
+        Assert.isTrue(missing, "order.completion.revise-reason-required", "请填写修订原因");
+    }
+
+    /**
+     * 校验手动入账或重试请求，版本必须为有效整数。
+     */
+    public static void posting(OrderPostingVO form) {
+        Assert.isNull(form, "order.posting.form-required", "请提交入账请求");
+        FinanceValidation.require(form.getOrderId(), "order.posting.order-required", "请指定所属订单");
+        FinanceValidation.completionVersion(form.getVersion());
+    }
+
+    /**
+     * 校验销售提成与代理佣金查询条件及月份格式。
+     */
+    public static void commissionQuery(CommissionQueryVO query) {
+        if (query == null) {
+            return;
+        }
+        FinanceValidation.text(query.getOrderNumber(), 64);
+        FinanceValidation.text(query.getCustomerName(), 256);
+        FinanceValidation.text(query.getSalespersonName(), 128);
+        FinanceValidation.text(query.getAgentName(), 128);
+        FinanceValidation.month(query.getCompletionMonth());
+        FinanceValidation.month(query.getPayoutMonth());
+        if (query.getCommissionStatus() != null) {
+            boolean supported = FinanceEnum.CommissionStatus.CONFIRMED.getCode()
+                    .equals(query.getCommissionStatus());
+            Assert.isTrue(!supported, "finance.commission.status-invalid",
+                    "当前阶段仅支持查询已计提的正式佣金");
+        }
+        if (query.getSalespersonId() != null) {
+            FinanceValidation.require(query.getSalespersonId(), "finance.commission.person-invalid",
+                    "人员 ID 必须大于 0");
+        }
+        if (query.getAgentId() != null) {
+            FinanceValidation.require(query.getAgentId(), "finance.commission.person-invalid",
+                    "人员 ID 必须大于 0");
+        }
+    }
+
+    private static void completionVersion(Integer version) {
+        boolean invalid = version == null || version < 0 || version == Integer.MAX_VALUE;
+        Assert.isTrue(invalid, "order.completion.version-required", "请提交有效的完结记录版本");
+    }
+
+    private static void month(String month) {
+        if (month == null) {
+            return;
+        }
+        boolean valid = month.matches("\\d{4}-(0[1-9]|1[0-2])");
+        Assert.isTrue(!valid, "finance.commission.month-invalid", "月份格式必须为 YYYY-MM");
+    }
+
+    private static void completionAttachments(List<Long> attachmentIds) {
+        if (attachmentIds == null) {
+            return;
+        }
+        Set<Long> distinct = new HashSet<>();
+        for (Long attachmentId : attachmentIds) {
+            boolean invalid = attachmentId == null || attachmentId <= 0 || !distinct.add(attachmentId);
+            Assert.isTrue(invalid, "order.completion.attachment-invalid", "结算凭证无效或重复");
+        }
     }
 
     /**

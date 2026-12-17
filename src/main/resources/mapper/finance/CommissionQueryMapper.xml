@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.muzhi.minierp.mapper.finance.CommissionQueryMapper">
+
+    <sql id="commissionColumns">
+        c.id AS completion_id,
+        so.id AS order_id,
+        so.order_number,
+        so.customer_name,
+        so.currency AS order_currency,
+        so.salesperson_id,
+        so.salesperson_name,
+        so.agent_id,
+        so.agent_name,
+        c.gmt_create AS completion_time,
+        to_char(c.gmt_create AT TIME ZONE 'Asia/Taipei', 'YYYY-MM') AS completion_month,
+        to_char((c.gmt_create AT TIME ZONE 'Asia/Taipei') + INTERVAL '1 month', 'YYYY-MM') AS payout_month,
+        ft.posted_at,
+        CASE WHEN ft.create_role_code = 'SYSTEM' THEN 'AUTO' ELSE 'MANUAL' END AS posting_source,
+        c.order_amount,
+        c.settlement_amount,
+        c.purchase_cost_amount,
+        c.other_cost_amount,
+        c.total_cost_amount,
+        c.profit_amount,
+        GREATEST(c.profit_amount, 0) AS commission_base,
+        so.salesperson_commission_rate,
+        so.agent_commission_share_rate,
+        so.agent_profit_share_rate,
+        c.gross_commission,
+        c.agent_commission_share,
+        c.agent_profit_share,
+        c.salesperson_amount,
+        c.agent_amount,
+        c.final_profit_amount,
+        c.version AS completion_version,
+        'CONFIRMED' AS commission_status
+    </sql>
+
+    <sql id="commissionFrom">
+        FROM sales_order_completion c
+        JOIN sales_order so ON so.id = c.order_id AND so.is_deleted = false
+        JOIN fund_transaction ft ON ft.id = c.fund_transaction_id AND ft.is_deleted = false
+    </sql>
+
+    <sql id="formalPosted">
+        c.is_deleted = false
+        AND c.auto_post_at IS NOT NULL
+        AND c.fund_transaction_id IS NOT NULL
+        AND ft.transaction_type = 'ORDER_SETTLEMENT'
+        AND ft.status = 'POSTED'
+    </sql>
+
+    <sql id="commissionFilter">
+        <if test="start != null">
+            AND c.gmt_create &gt;= #{start}
+        </if>
+        <if test="end != null">
+            AND c.gmt_create &lt; #{end}
+        </if>
+        <if test="query.orderNumber != null and query.orderNumber != ''">
+            AND so.order_number ILIKE CONCAT('%', #{query.orderNumber}, '%')
+        </if>
+        <if test="query.customerName != null and query.customerName != ''">
+            AND COALESCE(so.customer_name, '') ILIKE CONCAT('%', #{query.customerName}, '%')
+        </if>
+        <if test="query.salespersonId != null">
+            AND so.salesperson_id = #{query.salespersonId}
+        </if>
+        <if test="query.salespersonName != null and query.salespersonName != ''">
+            AND so.salesperson_name ILIKE CONCAT('%', #{query.salespersonName}, '%')
+        </if>
+        <if test="query.agentId != null">
+            AND so.agent_id = #{query.agentId}
+        </if>
+        <if test="query.agentName != null and query.agentName != ''">
+            AND so.agent_name ILIKE CONCAT('%', #{query.agentName}, '%')
+        </if>
+    </sql>
+
+    <select id="selectSalesPage" resultType="com.muzhi.minierp.vo.finance.SalesCommissionVO" useCache="false">
+        SELECT <include refid="commissionColumns"/>
+        <include refid="commissionFrom"/>
+        WHERE <include refid="formalPosted"/>
+          <include refid="commissionFilter"/>
+        <if test="scopeSalespersonId != null">
+            AND so.salesperson_id = #{scopeSalespersonId}
+        </if>
+        ORDER BY c.gmt_create DESC, c.id DESC
+    </select>
+
+    <select id="selectSalesList" resultType="com.muzhi.minierp.vo.finance.SalesCommissionVO" useCache="false">
+        SELECT <include refid="commissionColumns"/>
+        <include refid="commissionFrom"/>
+        WHERE <include refid="formalPosted"/>
+          <include refid="commissionFilter"/>
+        <if test="scopeSalespersonId != null">
+            AND so.salesperson_id = #{scopeSalespersonId}
+        </if>
+        ORDER BY c.gmt_create DESC, c.id DESC
+    </select>
+
+    <select id="selectSalesStat" resultType="com.muzhi.minierp.vo.finance.SalesCommissionStatVO" useCache="false">
+        SELECT COUNT(*) AS "count",
+               COALESCE(SUM(c.profit_amount), 0) AS profit_amount,
+               COALESCE(SUM(GREATEST(c.profit_amount, 0)), 0) AS commission_base,
+               COALESCE(SUM(c.gross_commission), 0) AS gross_commission,
+               COALESCE(SUM(c.agent_commission_share), 0) AS agent_commission_share,
+               COALESCE(SUM(c.salesperson_amount), 0) AS salesperson_amount
+        <include refid="commissionFrom"/>
+        WHERE <include refid="formalPosted"/>
+          <include refid="commissionFilter"/>
+        <if test="scopeSalespersonId != null">
+            AND so.salesperson_id = #{scopeSalespersonId}
+        </if>
+    </select>
+
+    <select id="selectSalesDetail" resultType="com.muzhi.minierp.vo.finance.SalesCommissionVO" useCache="false">
+        SELECT <include refid="commissionColumns"/>
+        <include refid="commissionFrom"/>
+        WHERE <include refid="formalPosted"/>
+          AND c.id = #{completionId}
+        <if test="scopeSalespersonId != null">
+            AND so.salesperson_id = #{scopeSalespersonId}
+        </if>
+    </select>
+
+    <select id="selectAgentPage" resultType="com.muzhi.minierp.vo.finance.AgentCommissionVO" useCache="false">
+        SELECT <include refid="commissionColumns"/>
+        <include refid="commissionFrom"/>
+        WHERE <include refid="formalPosted"/>
+          AND so.agent_id IS NOT NULL
+          <include refid="commissionFilter"/>
+        <if test="scopeAgentId != null">
+            AND so.agent_id = #{scopeAgentId}
+        </if>
+        ORDER BY c.gmt_create DESC, c.id DESC
+    </select>
+
+    <select id="selectAgentList" resultType="com.muzhi.minierp.vo.finance.AgentCommissionVO" useCache="false">
+        SELECT <include refid="commissionColumns"/>
+        <include refid="commissionFrom"/>
+        WHERE <include refid="formalPosted"/>
+          AND so.agent_id IS NOT NULL
+          <include refid="commissionFilter"/>
+        <if test="scopeAgentId != null">
+            AND so.agent_id = #{scopeAgentId}
+        </if>
+        ORDER BY c.gmt_create DESC, c.id DESC
+    </select>
+
+    <select id="selectAgentStat" resultType="com.muzhi.minierp.vo.finance.AgentCommissionStatVO" useCache="false">
+        SELECT COUNT(*) AS "count",
+               COALESCE(SUM(c.agent_commission_share), 0) AS agent_commission_share,
+               COALESCE(SUM(c.agent_profit_share), 0) AS agent_profit_share,
+               COALESCE(SUM(c.agent_amount), 0) AS agent_amount
+        <include refid="commissionFrom"/>
+        WHERE <include refid="formalPosted"/>
+          AND so.agent_id IS NOT NULL
+          <include refid="commissionFilter"/>
+        <if test="scopeAgentId != null">
+            AND so.agent_id = #{scopeAgentId}
+        </if>
+    </select>
+
+    <select id="selectAgentDetail" resultType="com.muzhi.minierp.vo.finance.AgentCommissionVO" useCache="false">
+        SELECT <include refid="commissionColumns"/>
+        <include refid="commissionFrom"/>
+        WHERE <include refid="formalPosted"/>
+          AND so.agent_id IS NOT NULL
+          AND c.id = #{completionId}
+        <if test="scopeAgentId != null">
+            AND so.agent_id = #{scopeAgentId}
+        </if>
+    </select>
+
+    <select id="selectSalesTotalsByMonth" resultType="com.muzhi.minierp.vo.finance.SalesCommissionTotalVO" useCache="false">
+        SELECT so.salesperson_id,
+               MAX(so.salesperson_name) AS salesperson_name,
+               COUNT(*) AS order_count,
+               COALESCE(SUM(c.salesperson_amount), 0) AS amount
+        <include refid="commissionFrom"/>
+        WHERE <include refid="formalPosted"/>
+          AND c.gmt_create &gt;= #{start}
+          AND c.gmt_create &lt; #{end}
+        GROUP BY so.salesperson_id
+        ORDER BY so.salesperson_id
+    </select>
+
+    <select id="selectAgentTotalsByMonth" resultType="com.muzhi.minierp.vo.finance.AgentCommissionTotalVO" useCache="false">
+        SELECT so.agent_id,
+               MAX(so.agent_name) AS agent_name,
+               COUNT(*) AS order_count,
+               COALESCE(SUM(c.agent_amount), 0) AS amount
+        <include refid="commissionFrom"/>
+        WHERE <include refid="formalPosted"/>
+          AND so.agent_id IS NOT NULL
+          AND c.gmt_create &gt;= #{start}
+          AND c.gmt_create &lt; #{end}
+        GROUP BY so.agent_id
+        ORDER BY so.agent_id
+    </select>
+
+</mapper>

@@ -168,7 +168,7 @@
 
 | 方法 | 参数模型 | 业务用途 | `sourceId` 约定 |
 | --- | --- | --- | --- |
-| `postOrderSettlement` | `OrderSettlementPosting` | 订单实际 CNY 结算收入 | `sales_order_completion.id`，并校验 `order_id` 一致 |
+| `postOrderSettlement` | `OrderSettlementPosting` | 订单实际 CNY 结算收入（仅由 F3 独立入账事务调用） | `sales_order_completion.id`，并校验 `order_id`、F3 待入账状态、来源摘要、账户版本、金额及发生时间一致 |
 | `postPayment` / `postPayroll` / `postCommission` | `PaymentPosting` | 付款执行、工资发放及代理佣金发放支出，业务类型由方法固定 | 实际执行记录 ID |
 | `postOpeningAdjustment` | `OpeningAdjustmentPosting` | 期初余额留痕调整 | 本次调整事件 ID，来源单号为 `OPENING-<启账ID>` |
 | `postRefund` | `RefundPosting` | 真实 CNY 退款或退回 | 本次退款事件 ID，`originalTransactionId` 指向原有效记录 |
@@ -180,9 +180,9 @@
 1. 先锁定业务来源或请求键，再按账户 ID 升序锁定涉及的 `company_account`，取得锁后用独立查询重新读取期初及最后一笔已入账流水；不允许按客户端提交的余额、流水序号、操作人、角色、账户版本快照或来源归属写账。
 2. 入账前余额取上一笔 `balanceAfter` 或原始期初；流入为正、流出为负，余额不足拒绝且不做资金预占。`account_sequence` 按账户从 1 严格递增，`ledger_number` 为 `FT-<资金记录主键>`，余额、流水、账户序号及凭证关联在同一事务提交或回滚。
 3. 业务来源唯一键为 `(transaction_type, source_id)`；重复来源内容一致时返回原记录，内容不一致时拒绝。来源内容按业务快照逐项比较：来源 ID、来源单号、来源明细 ID、往来对象、关联订单、账户、金额（数值等价）和发生时间（微秒精度且同一时刻不同时区等价），不比较原因、说明、凭证等提交附加信息；来源单号或往来对象等关键快照变化一律以 `finance.fund.source-conflict` 拒绝，不覆盖原记录。`ORDER_SETTLEMENT` 另按 `order_id` 唯一，零金额结算仍保留唯一记录。
-4. 人工或内部调用携带 `requestId` 时按 `(create_user, request_id)` 和请求摘要防重：同键同内容返回原结果，同键不同内容拒绝；系统自动任务不携带人工请求键，角色记为 `SYSTEM`，内部记账允许无登录用户的系统任务调用，仍须通过来源去重和余额规则。
+4. 人工或内部调用携带 `requestId` 时按 `(create_user, request_id)` 和请求摘要防重：同键同内容返回原结果，同键不同内容拒绝；系统自动任务不携带人工请求键，角色记为 `SYSTEM`，内部记账允许无登录用户的系统任务调用，仍须通过来源去重和余额规则。F3 订单结算入账使用完结来源及完结版本幂等，不接收客户端金额、账户覆盖、提成分或任意附件 ID；`postOrderSettlement` 会拒绝非 F3 历史完结记录及 `attachmentIds` 请求字段，并从锁定的 `sales_order_completion_attachment` 复制已核验结算凭证。
 5. 正常付款结果不明处理：支付结果不明通过 `recordUnknown` 保存 `UNKNOWN` 时不产生支出，来源单据此阻止盲目重复付款；核实实际支付成功后通过 `confirmUnknownSuccess` 按原账户、原金额、原发生时间补记为 `POSTED`，只补记一次，已入账后不再重复执行；核实未扣款后通过 `confirmUnknownFailed` 记为 `FAILED`，不产生实际支出，后续新执行使用新执行 ID。故障回滚后由来源模块记录失败原因和重试结果。
-6. 后续 F2 付款执行接入 `postPayment` 及 `recordUnknown`/`confirmUnknownSuccess`/`confirmUnknownFailed`，F3 订单入账接入 `postOrderSettlement`，F4 工资与代理发放接入 `postPayroll`/`postCommission`，F5 赔付及异常闭环复用上述及退款、更正能力；各阶段不得另建绕过公司账户余额、来源唯一和凭证校验的写账入口。
+6. F2 已接入 `postPayment` 及 `recordUnknown`/`confirmUnknownSuccess`/`confirmUnknownFailed`，F3 订单入账已接入 `postOrderSettlement`，F4 工资与代理发放将接入 `postPayroll`/`postCommission`，F5 赔付及异常闭环复用上述及退款、更正能力；各阶段不得另建绕过公司账户余额、来源唯一和凭证校验的写账入口。F3 接口及失败重试契约见 [F3 完结、入账与提成查询契约](f3-completion-posting-api.md)。
 7. 统一记账对业务发生时间按 PostgreSQL `timestamptz` 的微秒精度四舍五入，用于落库、请求摘要和来源内容比较；同一时刻不同时区偏移视为等价时间，时间不同即使只差一个微秒仍按来源冲突拒绝。期初调整不执行账户用途方向限制，真实收付和退款仍按账户用途校验。
 8. 共用参数模型保持业务边界：`postPayroll`、`postCommission` 由 Service 方法固定 `PAYROLL`/`COMMISSION` 类型且拒绝传入 `orderId`，`postPayment` 允许可选订单关联；`UnknownPaymentPosting` 仅支持 `PAYMENT`/`PAYROLL`/`COMMISSION` 支出类型且后两者同样拒绝 `orderId`，不携带人工请求键；`reverse` 只接受冲正字段，拒绝更正重记的账户、金额和发生时间，冲正与重记摘要仍分别按各自业务字段计算。工资与佣金的请求摘要继续按业务类型区分，既有有效请求重试保持兼容。
 

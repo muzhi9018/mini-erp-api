@@ -8,6 +8,9 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.muzhi.minierp.entity.finance.SalesOrderPayment;
+import com.muzhi.minierp.entity.finance.FundTransaction;
+import com.muzhi.minierp.entity.finance.SalesOrderCompletion;
+import com.muzhi.minierp.entity.finance.SalesOrderPostingFailure;
 import com.muzhi.minierp.entity.sales.Quotation;
 import com.muzhi.minierp.entity.sales.QuotationItem;
 import com.muzhi.minierp.entity.sales.SalesOrder;
@@ -17,10 +20,14 @@ import com.muzhi.minierp.entity.team.Agent;
 import com.muzhi.minierp.entity.team.Salesperson;
 import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.DefaultRoleEnum;
+import com.muzhi.minierp.enums.FinanceEnum;
 import com.muzhi.minierp.enums.OrderEnum;
 import com.muzhi.minierp.enums.TeamEnum;
 import com.muzhi.minierp.exception.BusinessException;
 import com.muzhi.minierp.mapper.finance.SalesOrderPaymentMapper;
+import com.muzhi.minierp.mapper.finance.FundTransactionMapper;
+import com.muzhi.minierp.mapper.finance.SalesOrderCompletionMapper;
+import com.muzhi.minierp.mapper.finance.SalesOrderPostingFailureMapper;
 import com.muzhi.minierp.mapper.sales.QuotationItemMapper;
 import com.muzhi.minierp.mapper.sales.QuotationMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderItemMapper;
@@ -57,10 +64,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 订单正式取号、成交内容冻结、归属快照及权限范围服务。
@@ -95,6 +104,12 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
     private final SysUserMapper sysUserMapper;
 
     private final IProductSnapshotService productSnapshotService;
+
+    private final SalesOrderCompletionMapper salesOrderCompletionMapper;
+
+    private final SalesOrderPostingFailureMapper salesOrderPostingFailureMapper;
+
+    private final FundTransactionMapper fundTransactionMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
@@ -445,6 +460,7 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
             views.add(this.orderView(order));
         }
         this.applyPaymentTotals(views);
+        this.enrichCompletionSummaries(views);
         Page<SalesOrderVO> viewPage = new Page<>(pageNum, pageSize, result.getTotal());
         viewPage.setRecords(views);
         return viewPage;
@@ -460,6 +476,7 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         this.applyQuotationNumber(view, header);
         List<SalesOrderVO> views = List.of(view);
         this.applyPaymentTotals(views);
+        this.enrichCompletionSummaries(views);
         return view;
     }
 
@@ -581,6 +598,85 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         SalesOrderVO view = BeanConvertUtils.convert(order, SalesOrderVO.class);
         view.setReceivableAmount(order.getTotalAmount().add(order.getTaxAmount()));
         return view;
+    }
+
+    private static BigDecimal scale(BigDecimal value, int scale) {
+        return value == null ? null : value.setScale(scale, java.math.RoundingMode.HALF_UP);
+    }
+
+    /**
+     * 批量补充列表与详情的完结入账进度，避免逐条订单查询完结详情。
+     */
+    private void enrichCompletionSummaries(List<SalesOrderVO> views) {
+        if (views.isEmpty()) {
+            return;
+        }
+        List<Long> orderIds = views.stream().map(SalesOrderVO::getId).toList();
+        LambdaQueryWrapper<SalesOrderCompletion> completionQuery = Wrappers.lambdaQuery();
+        completionQuery.in(SalesOrderCompletion::getOrderId, orderIds);
+        List<SalesOrderCompletion> completions = salesOrderCompletionMapper.selectList(completionQuery);
+        Map<Long, SalesOrderCompletion> byOrder = new HashMap<>();
+        List<Long> completionIds = new ArrayList<>();
+        List<Long> transactionIds = new ArrayList<>();
+        for (SalesOrderCompletion completion : completions) {
+            byOrder.put(completion.getOrderId(), completion);
+            completionIds.add(completion.getId());
+            if (completion.getFundTransactionId() != null) {
+                transactionIds.add(completion.getFundTransactionId());
+            }
+        }
+        Set<Long> failedCompletions = new HashSet<>();
+        if (!completionIds.isEmpty()) {
+            LambdaQueryWrapper<SalesOrderPostingFailure> failureQuery = Wrappers.lambdaQuery();
+            failureQuery.in(SalesOrderPostingFailure::getCompletionId, completionIds);
+            for (SalesOrderPostingFailure failure : salesOrderPostingFailureMapper.selectList(failureQuery)) {
+                failedCompletions.add(failure.getCompletionId());
+            }
+        }
+        Map<Long, FundTransaction> transactions = new HashMap<>();
+        if (!transactionIds.isEmpty()) {
+            for (FundTransaction transaction : fundTransactionMapper.selectByIds(transactionIds)) {
+                transactions.put(transaction.getId(), transaction);
+            }
+        }
+        boolean finance = SecurityUtils.isFinanceRole();
+        boolean canReviseAuthority = this.hasAuthority("finance-manager:sales-order-completion:revise");
+        boolean canPostAuthority = this.hasAuthority("finance-manager:sales-order-completion:post");
+        for (SalesOrderVO view : views) {
+            SalesOrderCompletion completion = byOrder.get(view.getId());
+            if (completion == null) {
+                continue;
+            }
+            view.setCompletionId(completion.getId());
+            view.setCompletionVersion(completion.getVersion());
+            view.setCompletionTime(completion.getGmtCreate());
+            view.setAutoPostAt(completion.getAutoPostAt());
+            view.setGrossCommission(SalesOrderServiceImpl.scale(completion.getGrossCommission(), 6));
+            view.setSalespersonAmount(SalesOrderServiceImpl.scale(completion.getSalespersonAmount(), 2));
+            view.setAgentAmount(SalesOrderServiceImpl.scale(completion.getAgentAmount(), 2));
+            view.setFinalProfitAmount(SalesOrderServiceImpl.scale(completion.getFinalProfitAmount(), 2));
+            boolean legacy = completion.getAutoPostAt() == null;
+            boolean posted = completion.getFundTransactionId() != null;
+            view.setPostingStatus(legacy ? FinanceEnum.CompletionPostingStatus.LEGACY.getCode()
+                    : (posted ? FinanceEnum.CompletionPostingStatus.POSTED.getCode()
+                    : FinanceEnum.CompletionPostingStatus.PENDING_POSTING.getCode()));
+            boolean hasFailure = failedCompletions.contains(completion.getId());
+            view.setHasPostingFailure(hasFailure);
+            boolean pending = !legacy && !posted;
+            boolean canPost = finance && pending && canPostAuthority;
+            view.setCanPost(canPost);
+            view.setCanRetryPosting(canPost && hasFailure);
+            view.setCanRevise(finance && pending && canReviseAuthority);
+            if (posted && completion.getFundTransactionId() != null) {
+                FundTransaction transaction = transactions.get(completion.getFundTransactionId());
+                if (transaction != null) {
+                    view.setPostedAt(transaction.getPostedAt());
+                    boolean auto = FinanceEnum.SYSTEM_ROLE_CODE.equals(transaction.getCreateRoleCode());
+                    view.setPostingSource(auto ? FinanceEnum.PostingSource.AUTO.getCode()
+                            : FinanceEnum.PostingSource.MANUAL.getCode());
+                }
+            }
+        }
     }
 
     /**

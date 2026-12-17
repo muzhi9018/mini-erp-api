@@ -24,6 +24,12 @@
 | `finance-manager:sales-order-cost:query` | 查看订单成本、利润及已保存的完结记录 |
 | `finance-manager:sales-order-cost:create` | 维护订单人工成本 |
 | `finance-manager:sales-order-completion:create` | 完结预览与财务完结 |
+| `finance-manager:sales-order-completion:revise` | 入账前修订预览与提交 |
+| `finance-manager:sales-order-completion:history` | 入账前修订历史查询 |
+| `finance-manager:sales-order-completion:post` | 手动入账、失败重试及入账结果查询 |
+| `finance-manager:sales-order-completion:posting-query` | 入账失败记录及最近失败原因查询 |
+| `finance-manager:sales-commission:query` | 销售提成列表、汇总及明细（财务全部；销售仅本人冻结归属） |
+| `finance-manager:agent-commission:query` | 代理佣金列表、汇总及明细（财务全部；代理仅本人冻结归属） |
 
 销售以本人 `salesperson_id`、代理以建单时的 `agent_id` 限定范围，均使用 `sales-manager:sales-order:query`，可读取范围内的成本及完结结果。代理仅可读订单及商品行历史，无权读取逐笔收款、凭证或执行写操作。财务审核、成本、完结权限不自动获得订单读取范围，需另行授予 `sales-manager:sales-order:query-all`。
 
@@ -39,8 +45,8 @@
 | `POST /salesOrder/cancel` | `id`、`version`、非空 `cancelReason`（最多 1024 字符） | 已取消订单，重复取消返回原结果 | 订单取消 |
 | `GET /salesOrder/changes` | `orderId`、分页 | `IPage<SalesOrderChangeVO>`，按时间及 ID 倒序，收款快照含历史凭证 | 本人查询或全部查询 |
 | `POST /salesOrder/create` | `SalesOrderVO` | 已保存的完整订单，含正式单号 | 订单创建 |
-| `GET /salesOrder/list` | `SalesOrderVO` 筛选字段、分页 | `IPage<SalesOrderVO>`，不含 `items`，附收款合计 | 本人查询或全部查询 |
-| `GET /salesOrder/detail?id=…` | 订单 ID | 主表字段、`items`、收款合计 | 本人查询或全部查询 |
+| `GET /salesOrder/list` | `SalesOrderVO` 筛选字段、分页 | `IPage<SalesOrderVO>`，不含 `items`，附收款合计及完结入账摘要 | 本人查询或全部查询 |
+| `GET /salesOrder/detail?id=…` | 订单 ID | 主表字段、`items`、收款合计及完结入账摘要 | 本人查询或全部查询 |
 
 选品复用商品选品接口：只返回启用商品和 SKU，允许零库存、缺参考售价和参考币种与本单不一致，由前端提示人工填写成交价。选项字段沿用 `ProductOptionVO`。
 
@@ -129,6 +135,12 @@
 | `receivableAmount` | 订单应收，等于总售价加税金 |
 | `effectivePaymentAmount` | 已生效收款合计（订单币种） |
 | `pendingPaymentAmount` | 待审核收款合计 |
+| `completionId`、`completionVersion`、`completionTime` | 完结记录 ID、版本及原完结时间，未完结为空 |
+| `postingStatus` | 派生入账状态 `LEGACY` / `PENDING_POSTING` / `POSTED` |
+| `postingSource` | `MANUAL` / `AUTO`（入账后） |
+| `autoPostAt`、`postedAt` | 计划自动入账时间及实际入账时间 |
+| `grossCommission`、`salespersonAmount`、`agentAmount`、`finalProfitAmount` | 待入账预览或已入账冻结结果 |
+| `hasPostingFailure`、`canRevise`、`canPost`、`canRetryPosting` | 是否存在失败历史及当前角色操作依据 |
 
 `GET /salesOrder/detail` 返回主表业务字段和 `items`。系统商品行通过 `snapshot` 返回冻结的 `ProductSnapshotVO`（名称、规格、单位、图片，`skuId` 取快照来源 SKU），手动录入行使用行上的 `productName`、`specification`、`unitName`。成交金额、快照和历史名称不随当前商品资料变化。详情另补 `creatorName`（实际创建账号）和 `quotationNumber`（报价转入时的正式报价单号）。
 
@@ -201,21 +213,45 @@
 
 ## 6. 财务完结接口
 
+完整字段、精度、权限裁剪、修订、独立入账、失败重试及前端状态对照见 [F3 完结、入账与提成查询契约](f3-completion-posting-api.md)，此处仅保留接口索引：
+
 | 方法与路径 | 入参 | 返回的 `data` | 权限 |
 | --- | --- | --- | --- |
-| `GET /orderCompletion/detail?orderId=…` | 订单 ID | `SalesOrderCompletionVO`，未完结时为 `null` | 成本与利润查看 |
-| `POST /orderCompletion/preview` | `orderId`、`settlementAmount`、`referenceRate` | 计算的成本、汇率来源、利润和差异 | 财务完结 |
-| `POST /orderCompletion/complete` | 原结算输入及预览返回的 `previewVersion` | 已保存的完结记录 | 财务完结 |
+| `GET /orderCompletion/detail?orderId=…` | 订单 ID | `SalesOrderCompletionVO`，未完结时 `null`，按角色裁剪 | 成本查询或订单查询 |
+| `GET /orderCompletion/eligibility?orderId=…` | 订单 ID | `OrderCompletionEligibilityVO` 全部阻断项及采购定位 | 成本查询或订单查询 |
+| `POST /orderCompletion/preview` | `orderId`、`settlementAmount`、`accountId`、`settledAt`、可选 `accountVersion`/`referenceRate`/`settlementRemark`/`attachmentIds` | 结算、成本、P/S/A1/A2、净提成、代理佣金、公司利润预览及 `previewVersion`；不落库 | 财务完结 |
+| `POST /orderCompletion/complete` | 同预览及 `previewVersion` | 保存待入账完结记录，`version=0`、`autoPostAt=原完结时间+10个自然日` | 财务完结 |
+| `POST /orderCompletion/revise/preview` | `orderId`、`version`、结算/账户/时间/凭证及可选 `manualCosts` | 修订计算预览及绑定 `previewVersion`，不落库 | 入账前修订 |
+| `POST /orderCompletion/revise` | 同修订预览及 `previewVersion`、非空 `revisionReason` | 递增版本并保存前后快照，原计划时间不变 | 入账前修订 |
+| `GET /orderCompletion/revise/history` | `orderId`、`pageNum`、`pageSize` | `IPage<OrderCompletionRevisionVO>` 修订前后快照及授权凭证 | 修订历史查询 |
+| `POST /orderCompletion/post` | `orderId`、`version` | 手动入账/失败重试后的已入账完结记录；已成功重复请求返回原结果 | 手动入账 |
+| `GET /orderCompletion/posting/result?orderId=…` | 订单 ID | 完结入账结果视图 | 成本查询、订单查询或失败查询 |
+| `GET /orderCompletion/posting/failure/list` | `orderId`、`pageNum`、`pageSize` | `IPage<SalesOrderPostingFailureVO>` 只追加失败历史 | 入账失败查询 |
 
-- 只有 `PENDING_COMPLETION` 订单可预览或提交完结；两者均在订单行锁内读取成本及收款。预览返回 `previewVersion`，正式提交必须原样回传并携带原结算输入；预览后成本或收款新增、审核或修改时，提交以 `order.completion.preview-changed` 国际化提示拒绝（提示仍从 `JsonResult.message` 读取），须重新预览、展示最新差异并由用户确认后再提交。缺少有效预览版本以 `order.completion.preview-required` 国际化提示拒绝。提交失败保留原状态。
-- `settlementAmount` 为不含税 CNY 结算金额，必填、允许 0、非负、最多两位小数，不由收款金额自动换算。
-- `referenceRate` 选填，方向为「1 单位订单售价币种 = 多少 CNY」，必须为正数、最多六位小数。填写时来源为 `MANUAL`；留空且总售价大于 0 时按 `结算金额 ÷ 总售价` 推导六位小数，来源 `DERIVED`；总售价为 0 或推导结果不为正时来源 `NOT_APPLICABLE` 且不保存汇率。
-- `采购成本合计` 取来源 `PURCHASE` 的成本之和，`其他成本合计` 取其余成本之和；`总成本 = 采购成本 + 其他成本`；`利润 = 结算金额 - 总成本`，允许为负。税金不进入结算收入，也不再作为成本扣除。
-- 返回在完结表字段外补充 `referenceDifferenceAmount`：按参考汇率折算订单总售价后的 CNY 金额与结算金额的差异，用于核对，不覆盖任何输入。`creatorName` 为完结人显示名称。
-- 完结成功后订单改为 `COMPLETED`，并禁止再增加采购关联、成本、收款及通过待审核收款。有待审核收款时，预览和提交均被阻断。采购完结条件随采购模块接入。
+- 只有 `PENDING_COMPLETION` 订单可预览或完结；完结资格独立核对原币有效收款是否达到应收、是否有待审收款、全部有效关联采购付款/验收/核票及来源成本闭环；无采购或仅按规则取消且无实际业务的采购不阻断。`PurchaseCompletionGate` 按采购顺序加锁；完结只保存待入账版本，不改余额、不记收入流水、不生成正式应付。
+- 服务商实际人民币结算金额 `settlementAmount` 固定 CNY、允许 0、非负、最多两位小数；实际结算时间 `settledAt` 必填，不能晚于当前时间且须晚于公司账户启账截止点；公司入账账户 `accountId` 必填且须启用、已启账、用途允许收款，保存账户资料版本 `accountVersion`；`referenceRate` 选填，仅作核对，不自动改写结算金额；税金仅参与原币应收核对。
+- 采购成本取 `PURCHASE` 来源、其他成本取其余成本，采购实付不重复扣减；P = 结算金额 − 采购成本 − 其他成本。D4 已正式确认：B=max(P,0)，S=round6(B×销售比例)，A1=round6(S×代理销售分配比例)，A2=round6(B×代理公司利润分配比例)，销售净提成=round2(S−A1)，代理佣金=round2(A1+A2)，公司最终利润=round2(P−销售净提成−代理佣金)。数据库比例按百分数存储（10 表示 10%），计算前换算为 0.10 一次；正利润超额允许公司最终利润为负，零/亏损提成均为 0，无代理不要求代理比例且不生成代理明细。
+- 完结成功后订单为 `COMPLETED`，关闭普通收款、成本及采购写入路径；备注仍可按既有规则维护。入账前仅授权修订可修改结算/账户/人工成本/凭证并留痕；采购成本只沿采购来源处理；已入账后财务依据、计提及利润冻结。
+- 手动/自动入账复用 F1 `postOrderSettlement`，以 `ORDER_SETTLEMENT + sales_order_completion.id` 唯一来源、按订单唯一收入；金额使用服务商实际结算金额（零金额也写零流水），同事务写账户余额、流水、复制已核验结算凭证、冻结正式计提并回填 `fundTransactionId`。失败整体回滚，真实失败在独立事务追加 `sales_order_posting_failure`；自动任务到期按 `auto_post_at` 扫描并支持失败隔离、重试和重启补处理。
+
+## 6.1 销售提成与代理佣金查询
+
+| 方法与路径 | 入参 | 返回的 `data` | 权限 |
+| --- | --- | --- | --- |
+| `GET /salesCommission/list` | `CommissionQueryVO` 筛选及 `pageNum`/`pageSize` | `IPage<SalesCommissionVO>` | `finance-manager:sales-commission:query` |
+| `GET /salesCommission/stat` | 同列表筛选 | `SalesCommissionStatVO` | 同上 |
+| `GET /salesCommission/detail?completionId=…` | 完结记录 ID | `SalesCommissionVO`（含成本明细） | 同上 |
+| `GET /agentCommission/list` | `CommissionQueryVO` 筛选及分页 | `IPage<AgentCommissionVO>` | `finance-manager:agent-commission:query` |
+| `GET /agentCommission/stat` | 同列表筛选 | `AgentCommissionStatVO` | 同上 |
+| `GET /agentCommission/detail?completionId=…` | 完结记录 ID | `AgentCommissionVO`（含成本明细） | 同上 |
+
+- 只查询 `auto_post_at` 与 `fund_transaction_id` 均有值的正式已入账完结来源；待入账、历史完结、失败记录不进入列表或汇总。筛选支持 `orderNumber`、`customerName`、`salespersonId`、`salespersonName`、`agentId`、`agentName`、`completionMonth`、`payoutMonth`、`commissionStatus=CONFIRMED`；列表、汇总与明细使用同一权限范围及筛选口径，汇总不是当前页求和。
+- 完结月份按 `Asia/Taipei` 由 `gmt_create` 得出，计划发放月份为次月；不按入账月份归集。无冻结代理订单不返回代理佣金记录；有冻结代理的零佣金正式结果保留 0。
+- 财务/管理员查询全部；销售角色具备销售提成查询权时仅本人冻结销售归属；代理角色具备代理佣金查询权时仅本人冻结代理归属；跨身份查询拒绝。财务/管理员端点详情同样不得越权扩大到其他角色范围。F3 不生成工资单、佣金结算单或发放/付款状态；F4 读取能力见服务层 `ICommissionQueryService` 与 [F3 契约](f3-completion-posting-api.md#7-f4-后续读取衔接)。
 
 ## 7. 本轮边界
 
 - 采购单主档、采购完成回写、预计采购金额与采购权限随采购模块实现；`sales_order_cost` 已预留 `PURCHASE` 来源和唯一索引。
-- 不提供成交字段修改、删除、恢复、退款、撤销完结、错账冲正、客户档案、发货物流、库存扣减及提成计提。
+- F3 已实现完结、入账前修订、独立/自动入账、正式提成与代理佣金查询及 F4 读取衔接；不提供成交字段修改、删除、恢复、退款、撤销完结、错账冲正、客户档案、发货物流、库存扣减。
+- 不提前实现 F4 工资单/代理佣金发放单/复核/实际付款，不实现 F5 问题订单与赔付。
 - 附件类型、大小和数量上限沿用项目附件服务现状，正式策略待统一规范后补充。

@@ -9,4 +9,41 @@
         FOR UPDATE
     </select>
 
+    <select id="selectByOrderIdForUpdate" resultType="com.muzhi.minierp.entity.finance.SalesOrderCompletion" useCache="false" flushCache="true">
+        SELECT *
+        FROM sales_order_completion
+        WHERE order_id = #{orderId} AND is_deleted = false
+        FOR UPDATE
+    </select>
+
+    <select id="selectDuePendingIds" resultType="java.lang.Long" useCache="false" flushCache="true">
+        SELECT c.id
+        FROM sales_order_completion c
+        WHERE c.is_deleted = false
+          AND c.auto_post_at IS NOT NULL
+          AND c.auto_post_at &lt;= #{now}
+          AND c.fund_transaction_id IS NULL
+          AND c.id &gt; #{afterId}
+          AND NOT EXISTS (
+              SELECT 1
+              FROM sales_order_posting_failure f
+              WHERE f.completion_id = c.id
+                AND f.completion_version = c.version
+                AND f.is_deleted = false
+                AND f.gmt_create &gt; #{retryBefore}
+          )
+        ORDER BY c.id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countPendingInRange" resultType="long" useCache="false">
+        SELECT COUNT(*)
+        FROM sales_order_completion c
+        WHERE c.is_deleted = false
+          AND c.auto_post_at IS NOT NULL
+          AND c.fund_transaction_id IS NULL
+          AND c.gmt_create &gt;= #{start}
+          AND c.gmt_create &lt; #{end}
+    </select>
+
 </mapper>

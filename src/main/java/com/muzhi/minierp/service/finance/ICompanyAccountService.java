@@ -4,15 +4,20 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.muzhi.minierp.entity.finance.CompanyAccount;
 import com.muzhi.minierp.enums.FinanceEnum;
+import com.muzhi.minierp.model.finance.AccountPostingState;
+import com.muzhi.minierp.model.finance.CompanyAccountSnapshot;
 import com.muzhi.minierp.vo.finance.CompanyAccountBalanceSummaryVO;
 import com.muzhi.minierp.vo.finance.CompanyAccountBalanceVO;
 import com.muzhi.minierp.vo.finance.CompanyAccountVO;
 
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * <p>
- * 公司内部人民币资金账户，独立于服务商收款账户 payment_account 服务类
+ * 公司内部人民币资金账户，独立于服务商收款账户 payment_account，
+ * 负责账户资料、启停、可用性校验、资料快照及余额查询。
  * </p>
  *
  * @author Mr.Muzhi
@@ -59,4 +64,40 @@ public interface ICompanyAccountService extends IService<CompanyAccount> {
      * 汇总全部未删除公司账户的账面余额。
      */
     CompanyAccountBalanceSummaryVO balanceSummary();
+
+    /**
+     * 校验公司 CNY 收款账户存在、启用、用途允许收款、已启账并满足资料版本及启账截止时点要求，按需加锁。
+     */
+    CompanyAccount requireUsableInflowAccount(Long accountId, Integer expectedVersion,
+            OffsetDateTime occurredAt, boolean lock);
+
+    /**
+     * 按指定版本读取公司账户完整资料快照，供历史记录回查，不读取当前余额。
+     */
+    CompanyAccountSnapshot snapshot(Long accountId, Integer accountVersion);
+
+    /**
+     * 按账户 ID 升序锁定公司账户，保持统一资金记账的加锁顺序。
+     */
+    Map<Long, CompanyAccount> lockAccounts(List<Long> accountIds);
+
+    /**
+     * 读取已启账账户的期初、启账截止时点及当前账面状态，未启账时拒绝。
+     */
+    AccountPostingState requireOpenedState(Long accountId);
+
+    /**
+     * 校验已锁定账户处于启用状态，供统一资金记账使用。
+     */
+    void requireEnabledForPosting(CompanyAccount account);
+
+    /**
+     * 校验已锁定账户用途允许指定收付方向，供统一资金记账使用。
+     */
+    void requirePurposeForPosting(CompanyAccount account, boolean inflow);
+
+    /**
+     * 校验资金实际发生时间晚于账户启账截止时点，供统一资金记账使用。
+     */
+    void requireAfterOpeningForPosting(AccountPostingState state, OffsetDateTime occurredAt);
 }

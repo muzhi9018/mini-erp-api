@@ -55,6 +55,36 @@ public class FundTransactionAttachmentServiceImpl extends ServiceImpl<FundTransa
             orderedIds.add(attachmentId);
         }
         this.validateAttachments(new ArrayList<>(orderedIds));
+        this.appendLinks(transactionId, new ArrayList<>(orderedIds));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void appendVerified(Long transactionId, List<Long> attachmentIds, String expectedPrefix) {
+        if (attachmentIds == null || attachmentIds.isEmpty()) {
+            return;
+        }
+        Set<Long> orderedIds = new LinkedHashSet<>();
+        for (Long attachmentId : attachmentIds) {
+            boolean invalid = attachmentId == null || attachmentId <= 0;
+            Assert.isTrue(invalid, "finance.fund.attachment-invalid", "资金凭证附件无效");
+            orderedIds.add(attachmentId);
+        }
+        List<Long> ids = new ArrayList<>(orderedIds);
+        List<Attachment> attachments = attachmentService.listByIds(ids);
+        Assert.isTrue(attachments.size() != ids.size(), "system.attachment.not-found",
+                "附件不存在或已删除");
+        String prefix = expectedPrefix + "/";
+        for (Attachment attachment : attachments) {
+            boolean incomplete = attachment.getObjectKey() == null
+                    || !attachment.getObjectKey().startsWith(prefix)
+                    || attachment.getFileSize() == null || attachment.getFileSize() <= 0;
+            Assert.isTrue(incomplete, "finance.fund.attachments-required", "订单结算凭证无效");
+        }
+        this.appendLinks(transactionId, ids);
+    }
+
+    private void appendLinks(Long transactionId, List<Long> orderedIds) {
         LambdaQueryWrapper<FundTransactionAttachment> query = Wrappers.lambdaQuery();
         query.eq(FundTransactionAttachment::getTransactionId, transactionId);
         query.orderByAsc(FundTransactionAttachment::getSortOrder, FundTransactionAttachment::getId);

@@ -6,6 +6,9 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
+import com.muzhi.minierp.model.sales.SalesOrderChangeSnapshot;
+import io.github.linpeilie.annotations.AutoMapper;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -27,6 +30,7 @@ import java.time.OffsetDateTime;
 @Setter
 @ToString
 @TableName("sales_order_completion")
+@AutoMapper(target = SalesOrderChangeSnapshot.class, reverseConvertGenerate = false)
 public class SalesOrderCompletion implements Serializable {
 
     @Serial
@@ -134,4 +138,83 @@ public class SalesOrderCompletion implements Serializable {
      */
     @TableField("preview_version")
     private String previewVersion;
+
+    /**
+     * 公司入账账户 ID，关联 company_account
+     */
+    @TableField("account_id")
+    private Long accountId;
+
+    /**
+     * 选择公司账户时的资料版本，关联 company_account_change
+     */
+    @TableField("account_version")
+    private Integer accountVersion;
+
+    /**
+     * 服务商实际 CNY 结算时间，对应收入流水发生时间
+     */
+    @TableField("settled_at")
+    private OffsetDateTime settledAt;
+
+    /**
+     * 结算依据说明
+     */
+    @TableField("settlement_remark")
+    private String settlementRemark;
+
+    /**
+     * 原完结时间满 10 个自然日的计划入账时间，修订不重置，旧完结记录为空
+     */
+    @TableField("auto_post_at")
+    private OffsetDateTime autoPostAt;
+
+    /**
+     * 销售原始提成 S，CNY 六位小数
+     */
+    @TableField("gross_commission")
+    private BigDecimal grossCommission;
+
+    /**
+     * 代理从销售提成转分的 A1，CNY 六位小数，无代理为 0
+     */
+    @TableField("agent_commission_share")
+    private BigDecimal agentCommissionShare;
+
+    /**
+     * 代理从公司利润分配的 A2，CNY 六位小数，无代理为 0
+     */
+    @TableField("agent_profit_share")
+    private BigDecimal agentProfitShare;
+
+    /**
+     * 销售净提成，S 减 A1 后四舍五入到分
+     */
+    @TableField("salesperson_amount")
+    private BigDecimal salespersonAmount;
+
+    /**
+     * 代理佣金，A1 加 A2 后四舍五入到分
+     */
+    @TableField("agent_amount")
+    private BigDecimal agentAmount;
+
+    /**
+     * 公司最终利润，P 减销售净提成和代理佣金，允许为负
+     */
+    @TableField("final_profit_amount")
+    private BigDecimal finalProfitAmount;
+
+    /**
+     * 入账成功时关联唯一 ORDER_SETTLEMENT 收入流水，待入账及旧完结记录为空
+     */
+    @TableField("fund_transaction_id")
+    private Long fundTransactionId;
+
+    /**
+     * 完结记录乐观锁版本，修订和成功入账时递增，入账后冻结
+     */
+    @Version
+    @TableField("version")
+    private Integer version;
 }

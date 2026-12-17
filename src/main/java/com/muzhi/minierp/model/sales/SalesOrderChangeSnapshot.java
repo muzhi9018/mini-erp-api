@@ -6,6 +6,7 @@ import com.alibaba.fastjson2.annotation.JSONType;
 import com.alibaba.fastjson2.filter.PropertyPreFilter;
 import com.muzhi.minierp.entity.finance.SalesOrderPayment;
 import com.muzhi.minierp.entity.sales.SalesOrder;
+import com.muzhi.minierp.model.finance.CompletionCostSnapshot;
 import com.muzhi.minierp.vo.finance.SalesOrderPaymentVO;
 import io.github.linpeilie.annotations.AutoMapper;
 import io.github.linpeilie.annotations.AutoMappers;
@@ -192,6 +193,111 @@ public class SalesOrderChangeSnapshot implements Serializable {
     private List<Long> attachmentIds;
 
     /**
+     * 入账前修订快照：服务商实际 CNY 结算金额。
+     */
+    private BigDecimal settlementAmount;
+
+    /**
+     * 入账前修订快照：参考汇率。
+     */
+    private BigDecimal referenceRate;
+
+    /**
+     * 入账前修订快照：参考汇率来源，参见 {@link com.muzhi.minierp.enums.OrderEnum.ReferenceRateSource}。
+     */
+    private String referenceRateSource;
+
+    /**
+     * 入账前修订快照：公司入账账户 ID。
+     */
+    private Long accountId;
+
+    /**
+     * 入账前修订快照：公司账户资料版本。
+     */
+    private Integer accountVersion;
+
+    /**
+     * 入账前修订快照：服务商实际结算时间。
+     */
+    private OffsetDateTime settledAt;
+
+    /**
+     * 入账前修订快照：结算说明及依据。
+     */
+    private String settlementRemark;
+
+    /**
+     * 入账前修订快照：计划自动入账时间，修订不变。
+     */
+    private OffsetDateTime autoPostAt;
+
+    /**
+     * 入账前修订快照：采购成本合计。
+     */
+    private BigDecimal purchaseCostAmount;
+
+    /**
+     * 入账前修订快照：其他成本合计。
+     */
+    private BigDecimal otherCostAmount;
+
+    /**
+     * 入账前修订快照：总成本。
+     */
+    private BigDecimal totalCostAmount;
+
+    /**
+     * 入账前修订快照：提成前利润 P。
+     */
+    private BigDecimal profitAmount;
+
+    /**
+     * 入账前修订快照：非负提成基数 B。
+     */
+    private BigDecimal commissionBase;
+
+    /**
+     * 入账前修订快照：销售原始提成 S。
+     */
+    private BigDecimal grossCommission;
+
+    /**
+     * 入账前修订快照：代理销售分配 A1。
+     */
+    private BigDecimal agentCommissionShare;
+
+    /**
+     * 入账前修订快照：代理公司利润分配 A2。
+     */
+    private BigDecimal agentProfitShare;
+
+    /**
+     * 入账前修订快照：销售净提成。
+     */
+    private BigDecimal salespersonAmount;
+
+    /**
+     * 入账前修订快照：代理佣金合计。
+     */
+    private BigDecimal agentAmount;
+
+    /**
+     * 入账前修订快照：公司最终利润。
+     */
+    private BigDecimal finalProfitAmount;
+
+    /**
+     * 入账前修订快照：成本明细及来源。
+     */
+    private List<CompletionCostSnapshot> costs;
+
+    /**
+     * 入账前修订快照：本次修改原因，仅后快照保存。
+     */
+    private String revisionReason;
+
+    /**
      * 仅用于落库序列化时限定输出字段集合，不写入 JSON。
      */
     @JSONField(serialize = false, deserialize = false)
@@ -244,11 +350,24 @@ public class SalesOrderChangeSnapshot implements Serializable {
         return this;
     }
 
+    /**
+     * 标记为完结修订快照并保存有序凭证、成本及计算结果。
+     */
+    public SalesOrderChangeSnapshot asCompletion(List<Long> attachmentIds,
+            List<CompletionCostSnapshot> costs, String revisionReason) {
+        this.attachmentIds = attachmentIds;
+        this.costs = costs;
+        this.revisionReason = revisionReason;
+        this.scope = Scope.COMPLETION;
+        return this;
+    }
+
     private enum Scope {
         REMARK,
         CANCEL_BEFORE,
         CANCEL_AFTER,
-        PAYMENT
+        PAYMENT,
+        COMPLETION
     }
 
     /**
@@ -270,6 +389,16 @@ public class SalesOrderChangeSnapshot implements Serializable {
                 "gmtCreate", "gmtModified", "attachmentIds"
         );
 
+        private static final Set<String> COMPLETION_FIELDS = Set.of(
+                "id", "orderId", "version", "settlementAmount", "referenceRate",
+                "referenceRateSource", "accountId", "accountVersion", "settledAt",
+                "settlementRemark", "autoPostAt", "attachmentIds", "purchaseCostAmount",
+                "otherCostAmount", "totalCostAmount", "profitAmount", "commissionBase",
+                "grossCommission", "agentCommissionShare", "agentProfitShare",
+                "salespersonAmount", "agentAmount", "finalProfitAmount", "costs",
+                "revisionReason"
+        );
+
         @Override
         public boolean process(JSONWriter writer, Object source, String name) {
             if (!(source instanceof SalesOrderChangeSnapshot snapshot) || snapshot.scope == null) {
@@ -280,6 +409,7 @@ public class SalesOrderChangeSnapshot implements Serializable {
                 case CANCEL_BEFORE -> "status".equals(name);
                 case CANCEL_AFTER -> CANCEL_AFTER_FIELDS.contains(name);
                 case PAYMENT -> PAYMENT_FIELDS.contains(name);
+                case COMPLETION -> COMPLETION_FIELDS.contains(name);
             };
         }
     }

@@ -8,11 +8,16 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.muzhi.minierp.entity.finance.CompanyAccount;
+import com.muzhi.minierp.entity.finance.CompanyAccountChange;
 import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.FinanceEnum;
 import com.muzhi.minierp.enums.HttpStatus;
 import com.muzhi.minierp.enums.OrderEnum;
+import com.muzhi.minierp.mapper.finance.CompanyAccountChangeMapper;
 import com.muzhi.minierp.mapper.finance.CompanyAccountMapper;
+import com.muzhi.minierp.mapper.finance.CompanyAccountOpeningMapper;
+import com.muzhi.minierp.model.finance.AccountPostingState;
+import com.muzhi.minierp.model.finance.CompanyAccountSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.finance.ICompanyAccountChangeService;
 import com.muzhi.minierp.service.finance.ICompanyAccountService;
@@ -28,8 +33,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -48,6 +55,10 @@ public class CompanyAccountServiceImpl extends ServiceImpl<CompanyAccountMapper,
         implements ICompanyAccountService {
 
     private final ICompanyAccountChangeService companyAccountChangeService;
+
+    private final CompanyAccountChangeMapper companyAccountChangeMapper;
+
+    private final CompanyAccountOpeningMapper companyAccountOpeningMapper;
 
     @Override
     public IPage<CompanyAccountVO> listByPage(CompanyAccountVO query, Integer pageNum, Integer pageSize) {
@@ -223,6 +234,83 @@ public class CompanyAccountServiceImpl extends ServiceImpl<CompanyAccountMapper,
         return summary;
     }
 
+    @Override
+    public CompanyAccount requireUsableInflowAccount(Long accountId, Integer expectedVersion,
+            OffsetDateTime occurredAt, boolean lock) {
+        CompanyAccount account = lock
+                ? super.baseMapper.selectForUpdate(accountId)
+                : super.baseMapper.selectById(accountId);
+        Assert.isNull(account, "finance.company-account.not-found", "公司账户不存在或已删除");
+        boolean currencyInvalid = !CurrencyEnum.CNY.getCode().equals(account.getCurrency());
+        Assert.isTrue(currencyInvalid, "order.completion.account-currency-invalid",
+                "公司入账账户币种必须为 CNY");
+        Assert.isTrue(!this.isEnabled(account), "order.completion.account-disabled",
+                "公司入账账户已停用，请选择其他账户");
+        Assert.isTrue(!this.allowsPurpose(account, true), "order.completion.account-purpose-invalid",
+                "公司入账账户用途不允许收款");
+        if (expectedVersion != null) {
+            boolean versionConflict = !Objects.equals(account.getVersion(), expectedVersion);
+            Assert.isTrue(versionConflict, "order.completion.account-version-conflict",
+                    "公司账户资料已更新，请重新读取后确认");
+        }
+        AccountPostingState state = this.requireOpenedState(accountId);
+        Assert.isTrue(!this.isAfterOpening(state, occurredAt),
+                "order.completion.settled-before-opening",
+                "实际结算时间必须晚于公司账户启账截止时点");
+        return account;
+    }
+
+    @Override
+    public CompanyAccountSnapshot snapshot(Long accountId, Integer accountVersion) {
+        if (accountId == null || accountVersion == null) {
+            return null;
+        }
+        LambdaQueryWrapper<CompanyAccountChange> query = Wrappers.lambdaQuery();
+        query.eq(CompanyAccountChange::getAccountId, accountId);
+        query.eq(CompanyAccountChange::getAccountVersion, accountVersion);
+        query.last("LIMIT 1");
+        CompanyAccountChange change = companyAccountChangeMapper.selectOne(query);
+        return change == null ? null : change.getAfterData();
+    }
+
+    @Override
+    public Map<Long, CompanyAccount> lockAccounts(List<Long> accountIds) {
+        List<Long> ordered = accountIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
+        Assert.isEmpty(ordered, "finance.fund.account-required", "请选择公司账户");
+        Map<Long, CompanyAccount> accounts = new LinkedHashMap<>();
+        for (Long accountId : ordered) {
+            CompanyAccount account = super.baseMapper.selectForUpdate(accountId);
+            Assert.isNull(account, "finance.company-account.not-found", "公司账户不存在或已删除");
+            accounts.put(accountId, account);
+        }
+        return accounts;
+    }
+
+    @Override
+    public AccountPostingState requireOpenedState(Long accountId) {
+        AccountPostingState state = companyAccountOpeningMapper.selectPostingState(accountId);
+        Assert.isNull(state, "finance.company-account.not-opened", "公司账户尚未启账，请先确认期初");
+        return state;
+    }
+
+    @Override
+    public void requireEnabledForPosting(CompanyAccount account) {
+        Assert.isTrue(!this.isEnabled(account), "finance.fund.account-disabled",
+                "公司账户已停用，请选择其他账户");
+    }
+
+    @Override
+    public void requirePurposeForPosting(CompanyAccount account, boolean inflow) {
+        Assert.isTrue(!this.allowsPurpose(account, inflow), "finance.company-account.purpose-mismatch",
+                "公司账户用途与本次收付方向不符");
+    }
+
+    @Override
+    public void requireAfterOpeningForPosting(AccountPostingState state, OffsetDateTime occurredAt) {
+        Assert.isTrue(!this.isAfterOpening(state, occurredAt), "finance.fund.occurred-at-before-opening",
+                "实际发生时间必须晚于启账截止时点");
+    }
+
     private Map<Long, CompanyAccountBalanceVO> balanceStates(List<Long> accountIds) {
         Map<Long, CompanyAccountBalanceVO> states = new HashMap<>();
         if (accountIds.isEmpty()) {
@@ -250,6 +338,19 @@ public class CompanyAccountServiceImpl extends ServiceImpl<CompanyAccountMapper,
 
     private boolean canViewBalance() {
         return SecurityUtils.hasAuthority("finance-manager:company-account:balance-query");
+    }
+
+    private boolean isEnabled(CompanyAccount account) {
+        return OrderEnum.ConfigStatus.ENABLED.getCode().equals(account.getStatus());
+    }
+
+    private boolean allowsPurpose(CompanyAccount account, boolean inflow) {
+        FinanceEnum.AccountPurpose purpose = FinanceEnum.AccountPurpose.ofCode(account.getPurpose());
+        return purpose != null && (inflow ? purpose.allowsInflow() : purpose.allowsOutflow());
+    }
+
+    private boolean isAfterOpening(AccountPostingState state, OffsetDateTime occurredAt) {
+        return occurredAt.isAfter(state.getCutoffAt());
     }
 
     private void requireReadAuthority() {

@@ -1,6 +1,7 @@
 package com.muzhi.minierp.service.finance.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -8,11 +9,14 @@ import com.muzhi.minierp.entity.finance.CostItem;
 import com.muzhi.minierp.entity.finance.SalesOrderCost;
 import com.muzhi.minierp.entity.sales.SalesOrder;
 import com.muzhi.minierp.entity.system.SysUser;
+import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.OrderEnum;
 import com.muzhi.minierp.mapper.finance.CostItemMapper;
 import com.muzhi.minierp.mapper.finance.SalesOrderCostMapper;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
+import com.muzhi.minierp.model.finance.OrderCostSummary;
 import com.muzhi.minierp.security.SecurityUtils;
+import com.muzhi.minierp.service.finance.FundTimePrecision;
 import com.muzhi.minierp.service.finance.ISalesOrderCostService;
 import com.muzhi.minierp.service.sales.ISalesOrderService;
 import com.muzhi.minierp.util.Assert;
@@ -23,15 +27,21 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * <p>
- * 订单人工成本录入，金额固定 CNY，只归集利润计算，不生成公司付款。
+ * 订单成本录入、汇总及修订维护，金额固定 CNY，只归集利润计算，不生成公司付款。
  * </p>
  *
  * @author Mr.Muzhi
@@ -89,6 +99,171 @@ public class SalesOrderCostServiceImpl extends ServiceImpl<SalesOrderCostMapper,
         SalesOrderCostVO view = BeanConvertUtils.convert(cost, SalesOrderCostVO.class);
         view.setCreatorName(this.userName(cost.getCreateUser()));
         return view;
+    }
+
+    @Override
+    public List<SalesOrderCost> listEffectiveCosts(Long orderId) {
+        LambdaQueryWrapper<SalesOrderCost> query = Wrappers.lambdaQuery();
+        query.eq(SalesOrderCost::getOrderId, orderId);
+        query.orderByAsc(SalesOrderCost::getId);
+        return super.baseMapper.selectList(query);
+    }
+
+    @Override
+    public OrderCostSummary summarizeCosts(Long orderId) {
+        List<SalesOrderCost> costs = this.listEffectiveCosts(orderId);
+        return this.summarize(costs);
+    }
+
+    @Override
+    public OrderCostSummary summarize(List<SalesOrderCost> costs) {
+        BigDecimal purchase = BigDecimal.ZERO;
+        BigDecimal other = BigDecimal.ZERO;
+        for (SalesOrderCost cost : costs) {
+            if (OrderEnum.CostSource.PURCHASE.getCode().equals(cost.getSource())) {
+                purchase = purchase.add(cost.getAmount());
+            } else {
+                other = other.add(cost.getAmount());
+            }
+        }
+        purchase = purchase.setScale(2, RoundingMode.HALF_UP);
+        other = other.setScale(2, RoundingMode.HALF_UP);
+        OrderCostSummary summary = new OrderCostSummary();
+        summary.setPurchaseCostAmount(purchase);
+        summary.setOtherCostAmount(other);
+        summary.setTotalCostAmount(purchase.add(other));
+        summary.setCosts(costs);
+        return summary;
+    }
+
+    @Override
+    public List<SalesOrderCost> resolveRevisionCosts(Long orderId, List<SalesOrderCost> currentCosts,
+            List<SalesOrderCostVO> manualCosts) {
+        List<SalesOrderCost> candidate = new ArrayList<>(this.purchaseCosts(currentCosts));
+        if (manualCosts == null) {
+            candidate.addAll(this.manualCostMap(currentCosts).values());
+            return candidate;
+        }
+        candidate.addAll(this.targetManualCosts(orderId, currentCosts, manualCosts));
+        return candidate;
+    }
+
+    @Override
+    public void applyManualCosts(Long orderId, List<SalesOrderCost> currentCosts,
+            List<SalesOrderCostVO> manualCosts) {
+        if (manualCosts == null) {
+            return;
+        }
+        Map<Long, SalesOrderCost> existingManual = this.manualCostMap(currentCosts);
+        List<SalesOrderCost> targetManual = this.targetManualCosts(orderId, currentCosts, manualCosts);
+        Set<Long> kept = new HashSet<>();
+        for (SalesOrderCost cost : targetManual) {
+            if (cost.getId() != null) {
+                kept.add(cost.getId());
+            }
+        }
+        for (Long id : existingManual.keySet()) {
+            if (!kept.contains(id)) {
+                super.baseMapper.deleteById(id);
+            }
+        }
+        for (SalesOrderCost cost : targetManual) {
+            if (cost.getId() == null) {
+                cost.setId(IdWorker.getId());
+                cost.setIsDeleted(false);
+                super.baseMapper.insert(cost);
+                continue;
+            }
+            LambdaUpdateWrapper<SalesOrderCost> update = Wrappers.lambdaUpdate();
+            update.eq(SalesOrderCost::getId, cost.getId());
+            update.eq(SalesOrderCost::getOrderId, orderId);
+            update.eq(SalesOrderCost::getSource, OrderEnum.CostSource.MANUAL.getCode());
+            update.set(SalesOrderCost::getCostItemId, cost.getCostItemId());
+            update.set(SalesOrderCost::getCostItemName, cost.getCostItemName());
+            update.set(SalesOrderCost::getAmount, cost.getAmount());
+            update.set(SalesOrderCost::getOccurredAt, cost.getOccurredAt());
+            update.set(SalesOrderCost::getRemark, cost.getRemark());
+            SalesOrderCost audit = new SalesOrderCost();
+            int updated = super.baseMapper.update(audit, update);
+            Assert.isTrue(updated != 1, "order.completion.manual-cost-not-found",
+                    "人工成本记录不存在或不可修订");
+        }
+    }
+
+    private List<SalesOrderCost> purchaseCosts(List<SalesOrderCost> costs) {
+        List<SalesOrderCost> result = new ArrayList<>();
+        for (SalesOrderCost cost : costs) {
+            if (OrderEnum.CostSource.PURCHASE.getCode().equals(cost.getSource())) {
+                result.add(cost);
+            }
+        }
+        return result;
+    }
+
+    private Map<Long, SalesOrderCost> manualCostMap(List<SalesOrderCost> costs) {
+        Map<Long, SalesOrderCost> result = new LinkedHashMap<>();
+        for (SalesOrderCost cost : costs) {
+            if (!OrderEnum.CostSource.PURCHASE.getCode().equals(cost.getSource())) {
+                result.put(cost.getId(), cost);
+            }
+        }
+        return result;
+    }
+
+    private List<SalesOrderCost> targetManualCosts(Long orderId, List<SalesOrderCost> currentCosts,
+            List<SalesOrderCostVO> inputs) {
+        Map<Long, SalesOrderCost> existingManual = this.manualCostMap(currentCosts);
+        List<SalesOrderCost> result = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (SalesOrderCostVO input : inputs) {
+            Assert.isNull(input, "order.completion.manual-cost-invalid", "人工成本明细不能为空");
+            SalesOrderCost base = null;
+            if (input.getId() != null) {
+                base = existingManual.get(input.getId());
+                boolean notFound = base == null || !orderId.equals(base.getOrderId());
+                Assert.isTrue(notFound, "order.completion.manual-cost-not-found",
+                        "人工成本记录不存在或不可修订");
+                boolean repeated = !seen.add(input.getId());
+                Assert.isTrue(repeated, "order.completion.manual-cost-invalid", "人工成本记录重复");
+            }
+            Assert.isNull(input.getCostItemId(), "order.completion.manual-cost-invalid", "请选择人工成本项");
+            CostItem item = costItemMapper.selectById(input.getCostItemId());
+            Assert.isNull(item, "order.completion.manual-cost-item-unavailable", "成本项不存在或已停用");
+            boolean changedItem = base == null || !Objects.equals(base.getCostItemId(), item.getId());
+            boolean manual = OrderEnum.CostSource.MANUAL.getCode().equals(item.getSource());
+            boolean enabled = OrderEnum.ConfigStatus.ENABLED.getCode().equals(item.getStatus());
+            boolean unavailable = !manual || (changedItem && !enabled);
+            Assert.isTrue(unavailable, "order.completion.manual-cost-item-unavailable",
+                    "只能选择启用的人工成本项");
+            BigDecimal amount = input.getAmount();
+            boolean amountInvalid = amount == null || amount.signum() <= 0
+                    || amount.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0
+                    || amount.stripTrailingZeros().scale() > 2;
+            Assert.isTrue(amountInvalid, "order.completion.manual-cost-invalid",
+                    "人工成本金额必须大于 0，最多两位小数");
+            SalesOrderCost target = new SalesOrderCost();
+            if (base != null) {
+                target.setId(base.getId());
+                target.setCreateUser(base.getCreateUser());
+                target.setCreateRoleCode(base.getCreateRoleCode());
+            } else {
+                target.setCreateRoleCode(SecurityUtils.getCurrentUser().getRoleCode());
+            }
+            target.setOrderId(orderId);
+            target.setCostItemId(item.getId());
+            target.setCostItemName(item.getName());
+            target.setSource(OrderEnum.CostSource.MANUAL.getCode());
+            target.setAmount(amount.setScale(2, RoundingMode.HALF_UP));
+            OffsetDateTime occurredAt = input.getOccurredAt();
+            if (occurredAt == null) {
+                occurredAt = base != null && base.getOccurredAt() != null
+                        ? base.getOccurredAt() : OffsetDateTime.now();
+            }
+            target.setOccurredAt(FundTimePrecision.toDatabasePrecision(occurredAt));
+            target.setRemark(StringUtils.trimToNull(input.getRemark()));
+            result.add(target);
+        }
+        return result;
     }
 
     /**

@@ -31,7 +31,7 @@ public class PurchaseCompletionGate {
      */
     public void verifyCompletable(SalesOrder order) {
         purchaseOrderMapper.selectByOrderIdForUpdate(order.getId());
-        OrderPurchaseSummaryVO summary = support.evaluateOrderPurchases(order);
+        OrderPurchaseSummaryVO summary = this.summary(order);
         if (Boolean.TRUE.equals(summary.getCompletable())) {
             return;
         }
@@ -41,5 +41,12 @@ public class PurchaseCompletionGate {
                 : String.valueOf(first.getPurchaseOrderId());
         throw new BusinessException("purchase.order.completion-blocked",
                 "关联采购 {0} 尚未闭环，无法完结订单：{1}", null, number, first.getMessage());
+    }
+
+    /**
+     * 读取当前订单关联采购汇总及阻断项，不改变采购数据。
+     */
+    public OrderPurchaseSummaryVO summary(SalesOrder order) {
+        return support.evaluateOrderPurchases(order);
     }
 }

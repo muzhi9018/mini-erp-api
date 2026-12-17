@@ -22,6 +22,11 @@ public interface IFundTransactionAttachmentService extends IService<FundTransact
     void append(Long transactionId, List<Long> attachmentIds);
 
     /**
+     * 从已锁定核验的订单完结记录复制结算凭证到资金流水，不再校验上传人登录身份。
+     */
+    void appendVerified(Long transactionId, List<Long> attachmentIds, String expectedPrefix);
+
+    /**
      * 读取资金记录的凭证附件及授权访问地址。
      */
     List<AttachmentVO> listByTransaction(Long transactionId);

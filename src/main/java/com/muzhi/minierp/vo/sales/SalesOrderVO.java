@@ -8,6 +8,7 @@ import lombok.EqualsAndHashCode;
 import java.io.Serial;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
@@ -78,4 +79,79 @@ public class SalesOrderVO extends SalesOrder {
      * 来源报价整单优惠后金额。
      */
     private BigDecimal quotationDiscountedAmount;
+
+    /**
+     * 财务完结记录 ID，未完结为空
+     */
+    private Long completionId;
+
+    /**
+     * 派生入账状态，参见 {@link com.muzhi.minierp.enums.FinanceEnum.CompletionPostingStatus}
+     */
+    private String postingStatus;
+
+    /**
+     * 正式入账来源，参见 {@link com.muzhi.minierp.enums.FinanceEnum.PostingSource}
+     */
+    private String postingSource;
+
+    /**
+     * 完结记录当前版本
+     */
+    private Integer completionVersion;
+
+    /**
+     * 原财务完结时间
+     */
+    private OffsetDateTime completionTime;
+
+    /**
+     * 计划自动入账时间，旧完结记录为空
+     */
+    private OffsetDateTime autoPostAt;
+
+    /**
+     * 实际入账时间
+     */
+    private OffsetDateTime postedAt;
+
+    /**
+     * 销售原始提成 S 或正式冻结结果
+     */
+    private BigDecimal grossCommission;
+
+    /**
+     * 销售净提成或待入账预览
+     */
+    private BigDecimal salespersonAmount;
+
+    /**
+     * 代理佣金或待入账预览
+     */
+    private BigDecimal agentAmount;
+
+    /**
+     * 公司最终利润或待入账预览
+     */
+    private BigDecimal finalProfitAmount;
+
+    /**
+     * 是否存在入账失败记录
+     */
+    private Boolean hasPostingFailure;
+
+    /**
+     * 当前账号当前角色是否允许入账前修订
+     */
+    private Boolean canRevise;
+
+    /**
+     * 当前账号当前角色是否允许手动入账或重试
+     */
+    private Boolean canPost;
+
+    /**
+     * 当前账号当前角色是否允许失败后重试
+     */
+    private Boolean canRetryPosting;
 }

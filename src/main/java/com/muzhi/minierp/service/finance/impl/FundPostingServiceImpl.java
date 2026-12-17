@@ -5,13 +5,12 @@ import com.muzhi.minierp.entity.finance.CompanyAccount;
 import com.muzhi.minierp.entity.finance.FundTransaction;
 import com.muzhi.minierp.entity.finance.SalesOrderCompletion;
 import com.muzhi.minierp.entity.sales.SalesOrder;
+import com.muzhi.minierp.enums.OssModelEnum;
 import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.FinanceEnum;
 import com.muzhi.minierp.enums.HttpStatus;
 import com.muzhi.minierp.enums.OrderEnum;
 import com.muzhi.minierp.enums.PurchaseEnum;
-import com.muzhi.minierp.mapper.finance.CompanyAccountMapper;
-import com.muzhi.minierp.mapper.finance.CompanyAccountOpeningMapper;
 import com.muzhi.minierp.mapper.finance.FundTransactionMapper;
 import com.muzhi.minierp.mapper.finance.SalesOrderCompletionMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
@@ -26,8 +25,10 @@ import com.muzhi.minierp.model.finance.PaymentPosting;
 import com.muzhi.minierp.model.finance.RefundPosting;
 import com.muzhi.minierp.model.finance.UnknownPaymentPosting;
 import com.muzhi.minierp.security.SecurityUtils;
+import com.muzhi.minierp.service.finance.ICompanyAccountService;
 import com.muzhi.minierp.service.finance.IFundPostingService;
 import com.muzhi.minierp.service.finance.IFundTransactionAttachmentService;
+import com.muzhi.minierp.service.finance.ISalesOrderCompletionAttachmentService;
 import com.muzhi.minierp.service.finance.FundTimePrecision;
 import com.muzhi.minierp.service.finance.FundSubmissionHash;
 import com.muzhi.minierp.service.finance.FundTransactionEligibility;
@@ -62,11 +63,11 @@ public class FundPostingServiceImpl implements IFundPostingService {
 
     private final FundTransactionMapper fundTransactionMapper;
 
-    private final CompanyAccountMapper companyAccountMapper;
-
-    private final CompanyAccountOpeningMapper companyAccountOpeningMapper;
+    private final ICompanyAccountService companyAccountService;
 
     private final SalesOrderCompletionMapper salesOrderCompletionMapper;
+
+    private final ISalesOrderCompletionAttachmentService salesOrderCompletionAttachmentService;
 
     private final SalesOrderMapper salesOrderMapper;
 
@@ -96,11 +97,31 @@ public class FundPostingServiceImpl implements IFundPostingService {
             }
         }
         FinanceEnum.TransactionType type = FinanceEnum.TransactionType.ORDER_SETTLEMENT;
+        boolean directAttachments = posting.getAttachmentIds() != null && !posting.getAttachmentIds().isEmpty();
+        Assert.isTrue(directAttachments, "finance.fund.field-not-allowed",
+                "订单结算凭证必须来自锁定的完结记录");
         fundTransactionMapper.lockSource(type.getCode(), completionId);
+        SalesOrderCompletion snapshot = salesOrderCompletionMapper.selectById(completionId);
+        Assert.isNull(snapshot, "finance.fund.source-not-found", "订单完结来源不存在或已删除");
+        SalesOrder order = salesOrderMapper.selectForUpdate(snapshot.getOrderId());
+        Assert.isNull(order, "order.not-found", "订单不存在或已删除");
         SalesOrderCompletion completion = salesOrderCompletionMapper.selectForUpdate(completionId);
         Assert.isNull(completion, "finance.fund.source-not-found", "订单完结来源不存在或已删除");
-        SalesOrder order = salesOrderMapper.selectById(completion.getOrderId());
-        Assert.isNull(order, "order.not-found", "订单不存在或已删除");
+        boolean legacy = completion.getAutoPostAt() == null;
+        Assert.isTrue(legacy, "order.posting.legacy-not-postable", "历史完结记录不参与独立入账");
+        boolean completed = OrderEnum.Status.COMPLETED.getCode().equals(order.getStatus());
+        Assert.isTrue(!completed, "order.posting.order-not-completed", "订单未处于已完结状态，不能入账");
+        Long expectedAccountId = completion.getAccountId();
+        boolean accountMismatch = expectedAccountId == null || !expectedAccountId.equals(accountId);
+        Assert.isTrue(accountMismatch, "order.posting.account-mismatch",
+                "入账账户必须使用完结记录锁定的公司账户");
+        Long expectedOrderId = completion.getOrderId();
+        boolean orderMismatch = expectedOrderId == null || !expectedOrderId.equals(order.getId());
+        Assert.isTrue(orderMismatch, "finance.fund.source-conflict", "订单结算来源与订单不一致");
+        boolean occurredMissing = completion.getSettledAt() == null
+                || !FundTimePrecision.sameInstant(occurredAt, completion.getSettledAt());
+        Assert.isTrue(occurredMissing, "order.posting.occurred-at-mismatch",
+                "入账发生时间必须使用完结记录锁定的实际结算时间");
         BigDecimal amount = this.requireAmount(completion.getSettlementAmount(), true,
                 "finance.fund.amount-nonnegative-invalid", "结算金额不能为负，最多两位小数");
         FundTransaction existing = this.findExistingSource(type, completionId, order.getOrderNumber(),
@@ -108,20 +129,30 @@ public class FundPostingServiceImpl implements IFundPostingService {
         if (existing != null) {
             return existing;
         }
+        String currentVersion = salesOrderMapper.selectFinanceVersion(order.getId(), accountId);
+        boolean sourceChanged = completion.getPreviewVersion() == null
+                || !completion.getPreviewVersion().equals(currentVersion);
+        Assert.isTrue(sourceChanged, "order.posting.source-changed",
+                "完结来源数据已变化，请修订并重新核对后入账");
         List<Long> accountIds = List.of(accountId);
-        Map<Long, CompanyAccount> accounts = this.lockAccounts(accountIds);
+        Map<Long, CompanyAccount> accounts = companyAccountService.lockAccounts(accountIds);
         CompanyAccount account = accounts.get(accountId);
-        this.requireEnabled(account);
-        this.requirePurpose(account, true);
+        companyAccountService.requireEnabledForPosting(account);
+        companyAccountService.requirePurposeForPosting(account, true);
+        boolean accountVersionConflict = !Objects.equals(account.getVersion(), completion.getAccountVersion());
+        Assert.isTrue(accountVersionConflict, "order.posting.account-version-conflict",
+                "公司账户资料已变化，请修订结算账户后重试");
         Map<Long, AccountPostingState> states = this.readStates(accountIds);
         AccountPostingState state = states.get(accountId);
-        this.requireAfterCutoff(state, occurredAt);
+        companyAccountService.requireAfterOpeningForPosting(state, occurredAt);
         FundTransaction transaction = this.newBaseTransaction(type, completionId, order.getOrderNumber(), null,
                 order.getId(), order.getCustomerName(), amount, occurredAt, reason, remark, null);
         transaction.setRequestId(posting.getRequestId());
         transaction.setRequestHash(requestHash);
         this.insertPosted(transaction, account, state, actor, states);
-        fundTransactionAttachmentService.append(transaction.getId(), posting.getAttachmentIds());
+        List<Long> attachmentIds = salesOrderCompletionAttachmentService.activeAttachmentIds(completionId);
+        fundTransactionAttachmentService.appendVerified(transaction.getId(), attachmentIds,
+                OssModelEnum.ORDER_SETTLEMENT_VOUCHER.getPrefix());
         return fundTransactionMapper.selectById(transaction.getId());
     }
 
@@ -184,9 +215,9 @@ public class FundPostingServiceImpl implements IFundPostingService {
             return existing;
         }
         List<Long> accountIds = List.of(accountId);
-        Map<Long, CompanyAccount> accounts = this.lockAccounts(accountIds);
+        Map<Long, CompanyAccount> accounts = companyAccountService.lockAccounts(accountIds);
         CompanyAccount account = accounts.get(accountId);
-        this.requireEnabled(account);
+        companyAccountService.requireEnabledForPosting(account);
         Map<Long, AccountPostingState> states = this.readStates(accountIds);
         AccountPostingState state = states.get(accountId);
         FundTransaction transaction = this.newBaseTransaction(FinanceEnum.TransactionType.OPENING_ADJUSTMENT,
@@ -244,13 +275,13 @@ public class FundPostingServiceImpl implements IFundPostingService {
                 : refundAmount;
         boolean inflow = signedAmount.signum() > 0;
         List<Long> accountIds = List.of(accountId);
-        Map<Long, CompanyAccount> accounts = this.lockAccounts(accountIds);
+        Map<Long, CompanyAccount> accounts = companyAccountService.lockAccounts(accountIds);
         CompanyAccount account = accounts.get(accountId);
-        this.requireEnabled(account);
-        this.requirePurpose(account, inflow);
+        companyAccountService.requireEnabledForPosting(account);
+        companyAccountService.requirePurposeForPosting(account, inflow);
         Map<Long, AccountPostingState> states = this.readStates(accountIds);
         AccountPostingState state = states.get(accountId);
-        this.requireAfterCutoff(state, occurredAt);
+        companyAccountService.requireAfterOpeningForPosting(state, occurredAt);
         FundTransaction refund = this.newBaseTransaction(FinanceEnum.TransactionType.REFUND, null,
                 original.getSourceNumber(), original.getSourceDetailId(), original.getOrderId(),
                 original.getCounterparty(), signedAmount, occurredAt, reason, remark, original.getId());
@@ -291,14 +322,14 @@ public class FundPostingServiceImpl implements IFundPostingService {
         Long accountId = this.requireId(original.getAccountId(), "finance.fund.account-required",
                 "请选择公司账户");
         List<Long> accountIds = List.of(accountId);
-        Map<Long, CompanyAccount> accounts = this.lockAccounts(accountIds);
+        Map<Long, CompanyAccount> accounts = companyAccountService.lockAccounts(accountIds);
         CompanyAccount account = accounts.get(accountId);
-        this.requireEnabled(account);
+        companyAccountService.requireEnabledForPosting(account);
         boolean inflow = original.getAmount().signum() > 0;
-        this.requirePurpose(account, inflow);
+        companyAccountService.requirePurposeForPosting(account, inflow);
         Map<Long, AccountPostingState> states = this.readStates(accountIds);
         AccountPostingState state = states.get(accountId);
-        this.requireAfterCutoff(state, original.getOccurredAt());
+        companyAccountService.requireAfterOpeningForPosting(state, original.getOccurredAt());
         Long correctionEventId = IdWorker.getId();
         FundTransaction reversal = this.newBaseTransaction(FinanceEnum.TransactionType.REVERSAL, correctionEventId,
                 original.getSourceNumber(), original.getSourceDetailId(), original.getOrderId(),
@@ -346,18 +377,18 @@ public class FundPostingServiceImpl implements IFundPostingService {
                 : correctedAmount.negate();
         boolean inflow = original.getAmount().signum() > 0;
         List<Long> accountIds = List.of(originalAccountId, targetAccountId);
-        Map<Long, CompanyAccount> accounts = this.lockAccounts(accountIds);
+        Map<Long, CompanyAccount> accounts = companyAccountService.lockAccounts(accountIds);
         CompanyAccount originalAccount = accounts.get(originalAccountId);
         CompanyAccount targetAccount = accounts.get(targetAccountId);
-        this.requireEnabled(originalAccount);
-        this.requireEnabled(targetAccount);
-        this.requirePurpose(originalAccount, inflow);
-        this.requirePurpose(targetAccount, inflow);
+        companyAccountService.requireEnabledForPosting(originalAccount);
+        companyAccountService.requireEnabledForPosting(targetAccount);
+        companyAccountService.requirePurposeForPosting(originalAccount, inflow);
+        companyAccountService.requirePurposeForPosting(targetAccount, inflow);
         Map<Long, AccountPostingState> states = this.readStates(accounts.keySet());
         AccountPostingState originalState = states.get(originalAccountId);
-        this.requireAfterCutoff(originalState, original.getOccurredAt());
+        companyAccountService.requireAfterOpeningForPosting(originalState, original.getOccurredAt());
         AccountPostingState targetState = states.get(targetAccountId);
-        this.requireAfterCutoff(targetState, occurredAt);
+        companyAccountService.requireAfterOpeningForPosting(targetState, occurredAt);
         BigDecimal reversalAmount = original.getAmount().negate();
         Map<Long, BigDecimal> netAmounts = new LinkedHashMap<>();
         netAmounts.merge(originalAccountId, reversalAmount, BigDecimal::add);
@@ -422,13 +453,13 @@ public class FundPostingServiceImpl implements IFundPostingService {
             return existing;
         }
         List<Long> accountIds = List.of(accountId);
-        Map<Long, CompanyAccount> accounts = this.lockAccounts(accountIds);
+        Map<Long, CompanyAccount> accounts = companyAccountService.lockAccounts(accountIds);
         CompanyAccount account = accounts.get(accountId);
-        this.requireEnabled(account);
-        this.requirePurpose(account, !type.isExpense());
+        companyAccountService.requireEnabledForPosting(account);
+        companyAccountService.requirePurposeForPosting(account, !type.isExpense());
         Map<Long, AccountPostingState> states = this.readStates(accountIds);
         AccountPostingState state = states.get(accountId);
-        this.requireAfterCutoff(state, occurredAt);
+        companyAccountService.requireAfterOpeningForPosting(state, occurredAt);
         FundTransaction transaction = this.newBaseTransaction(type, sourceId, sourceNumber,
                 posting.getSourceDetailId(), posting.getOrderId(), counterparty,
                 signedAmount, occurredAt, reason, remark, null);
@@ -455,14 +486,14 @@ public class FundPostingServiceImpl implements IFundPostingService {
         Long accountId = this.requireId(transaction.getAccountId(), "finance.fund.account-required",
                 "请选择公司账户");
         List<Long> accountIds = List.of(accountId);
-        Map<Long, CompanyAccount> accounts = this.lockAccounts(accountIds);
+        Map<Long, CompanyAccount> accounts = companyAccountService.lockAccounts(accountIds);
         CompanyAccount account = accounts.get(accountId);
-        this.requireEnabled(account);
+        companyAccountService.requireEnabledForPosting(account);
         FinanceEnum.TransactionType type = this.requireUnknownType(transaction.getTransactionType());
-        this.requirePurpose(account, !type.isExpense());
+        companyAccountService.requirePurposeForPosting(account, !type.isExpense());
         Map<Long, AccountPostingState> states = this.readStates(accountIds);
         AccountPostingState state = states.get(accountId);
-        this.requireAfterCutoff(state, transaction.getOccurredAt());
+        companyAccountService.requireAfterOpeningForPosting(state, transaction.getOccurredAt());
         this.insertUpdatedPosted(transaction, account, state, actor);
         return fundTransactionMapper.selectById(transaction.getId());
     }
@@ -508,13 +539,13 @@ public class FundPostingServiceImpl implements IFundPostingService {
             return existing;
         }
         List<Long> accountIds = List.of(accountId);
-        Map<Long, CompanyAccount> accounts = this.lockAccounts(accountIds);
+        Map<Long, CompanyAccount> accounts = companyAccountService.lockAccounts(accountIds);
         CompanyAccount account = accounts.get(accountId);
-        this.requireEnabled(account);
-        this.requirePurpose(account, !type.isExpense());
+        companyAccountService.requireEnabledForPosting(account);
+        companyAccountService.requirePurposeForPosting(account, !type.isExpense());
         Map<Long, AccountPostingState> states = this.readStates(accountIds);
         AccountPostingState state = states.get(accountId);
-        this.requireAfterCutoff(state, occurredAt);
+        companyAccountService.requireAfterOpeningForPosting(state, occurredAt);
         FundTransaction transaction = this.newBaseTransaction(type, sourceId, sourceNumber, sourceDetailId,
                 orderId, counterparty, signedAmount, occurredAt, reason, remark, null);
         transaction.setRequestId(requestId);
@@ -610,43 +641,13 @@ public class FundPostingServiceImpl implements IFundPostingService {
         return next;
     }
 
-    private Map<Long, CompanyAccount> lockAccounts(List<Long> accountIds) {
-        List<Long> ordered = accountIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
-        Assert.isEmpty(ordered, "finance.fund.account-required", "请选择公司账户");
-        Map<Long, CompanyAccount> accounts = new LinkedHashMap<>();
-        for (Long accountId : ordered) {
-            CompanyAccount account = companyAccountMapper.selectForUpdate(accountId);
-            Assert.isNull(account, "finance.company-account.not-found", "公司账户不存在或已删除");
-            accounts.put(accountId, account);
-        }
-        return accounts;
-    }
-
     private Map<Long, AccountPostingState> readStates(Iterable<Long> accountIds) {
         Map<Long, AccountPostingState> states = new LinkedHashMap<>();
         for (Long accountId : accountIds) {
-            AccountPostingState state = companyAccountOpeningMapper.selectPostingState(accountId);
-            Assert.isNull(state, "finance.company-account.not-opened", "公司账户尚未启账，请先确认期初");
+            AccountPostingState state = companyAccountService.requireOpenedState(accountId);
             states.put(accountId, state);
         }
         return states;
-    }
-
-    private void requireEnabled(CompanyAccount account) {
-        boolean disabled = !OrderEnum.ConfigStatus.ENABLED.getCode().equals(account.getStatus());
-        Assert.isTrue(disabled, "finance.fund.account-disabled", "公司账户已停用，请选择其他账户");
-    }
-
-    private void requirePurpose(CompanyAccount account, boolean inflow) {
-        FinanceEnum.AccountPurpose purpose = FinanceEnum.AccountPurpose.ofCode(account.getPurpose());
-        boolean allowed = purpose != null && (inflow ? purpose.allowsInflow() : purpose.allowsOutflow());
-        Assert.isTrue(!allowed, "finance.company-account.purpose-mismatch", "公司账户用途与本次收付方向不符");
-    }
-
-    private void requireAfterCutoff(AccountPostingState state, OffsetDateTime occurredAt) {
-        boolean notAfter = !occurredAt.isAfter(state.getCutoffAt());
-        Assert.isTrue(notAfter, "finance.fund.occurred-at-before-opening",
-                "实际发生时间必须晚于启账截止时点");
     }
 
     private FundTransaction findExistingSource(FinanceEnum.TransactionType type, Long sourceId, String sourceNumber,

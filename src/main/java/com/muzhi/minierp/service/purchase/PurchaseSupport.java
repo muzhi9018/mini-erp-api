@@ -951,13 +951,14 @@ public class PurchaseSupport {
         Map<Long, PaymentNetStats> netStats = this.loadNetStats(paymentIds);
 
         for (PurchaseOrder purchase : purchases) {
+            PurchaseOrderRevision approved = approvedByOrder.get(purchase.getId());
+            Long approvedId = approved == null ? null : approved.getId();
+            PurchaseOrderReceipt receipt = approvedId == null ? null : receiptByRevision.get(approvedId);
+            PurchaseOrderInvoice invoice = approvedId == null ? null : invoiceByRevision.get(approvedId);
             OrderPurchaseItemSummaryVO item = this.buildOrderPurchaseItem(purchase, costByPurchase.get(purchase.getId()),
-                    allBlockers, approvedByOrder.get(purchase.getId()), openByOrder.get(purchase.getId()),
+                    allBlockers, approved, openByOrder.get(purchase.getId()),
                     latestByOrder.get(purchase.getId()),
-                    receiptByRevision.get(approvedByOrder.get(purchase.getId()) == null
-                            ? null : approvedByOrder.get(purchase.getId()).getId()),
-                    invoiceByRevision.get(approvedByOrder.get(purchase.getId()) == null
-                            ? null : approvedByOrder.get(purchase.getId()).getId()),
+                    receipt, invoice,
                     paymentsByPurchase.getOrDefault(purchase.getId(), List.of()), netStats);
             itemSummaries.add(item);
             if (Boolean.TRUE.equals(item.getCancelled())) {

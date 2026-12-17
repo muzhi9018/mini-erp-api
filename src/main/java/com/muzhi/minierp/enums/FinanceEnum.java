@@ -191,4 +191,94 @@ public interface FinanceEnum {
             return null;
         }
     }
+
+    /**
+     * 订单完结记录的派生入账状态，不单独持久化订单状态。
+     */
+    @Getter
+    enum CompletionPostingStatus {
+
+        /**
+         * 历史完结记录，未启用 F3 独立入账
+         */
+        LEGACY("LEGACY", "历史完结"),
+
+        /**
+         * 已完结，等待手动或到期自动入账
+         */
+        PENDING_POSTING("PENDING_POSTING", "已完结待入账"),
+
+        /**
+         * 已独立入账并冻结正式计提结果
+         */
+        POSTED("POSTED", "已入账");
+
+        private final String code;
+
+        private final String name;
+
+        CompletionPostingStatus(String code, String name) {
+            this.code = code;
+            this.name = name;
+        }
+
+        /**
+         * 未知状态返回空，不回退为待入账。
+         */
+        public static CompletionPostingStatus ofCode(String code) {
+            for (CompletionPostingStatus status : values()) {
+                if (status.getCode().equals(code)) {
+                    return status;
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * 正式入账来源，按关联收入流水的角色编码派生。
+     */
+    @Getter
+    enum PostingSource {
+
+        /**
+         * 当前财务或管理员手动入账
+         */
+        MANUAL("MANUAL", "手动入账"),
+
+        /**
+         * 自动任务使用 SYSTEM 角色入账
+         */
+        AUTO("AUTO", "自动入账");
+
+        private final String code;
+
+        private final String name;
+
+        PostingSource(String code, String name) {
+            this.code = code;
+            this.name = name;
+        }
+    }
+
+    /**
+     * F3 正式计提状态，发放状态由 F4 维护，本阶段不伪造。
+     */
+    @Getter
+    enum CommissionStatus {
+
+        /**
+         * 已入账并冻结正式计提
+         */
+        CONFIRMED("CONFIRMED", "已计提");
+
+        private final String code;
+
+        private final String name;
+
+        CommissionStatus(String code, String name) {
+            this.code = code;
+            this.name = name;
+        }
+    }
 }
