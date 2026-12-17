@@ -24,12 +24,52 @@
             COALESCE(string_agg(finance_state.value, ',' ORDER BY finance_state.value), '')))
         FROM (
             SELECT CONCAT('cost:', id, ':', gmt_modified, ':', amount) AS value
-            FROM order_cost
+            FROM sales_order_cost
             WHERE order_id = #{orderId} AND is_deleted = false
             UNION ALL
             SELECT CONCAT('payment:', id, ':', version, ':', gmt_modified, ':', amount, ':', status) AS value
-            FROM order_payment
+            FROM sales_order_payment
             WHERE order_id = #{orderId} AND is_deleted = false
+            UNION ALL
+            SELECT CONCAT('po:', po.id, ':', po.version, ':', COALESCE(po.cancelled_at::text, '')) AS value
+            FROM purchase_order po
+            WHERE po.order_id = #{orderId} AND po.is_deleted = false
+            UNION ALL
+            SELECT CONCAT('pr:', pr.id, ':', pr.version, ':', pr.status, ':', pr.total_amount) AS value
+            FROM purchase_order_revision pr
+            JOIN purchase_order po ON po.id = pr.purchase_order_id
+            WHERE po.order_id = #{orderId} AND po.is_deleted = false AND pr.is_deleted = false
+            UNION ALL
+            SELECT CONCAT('rb:', rb.id, ':', rb.version, ':', rb.status, ':', rb.amount, ':',
+                rb.source_revision_id, ':', rb.employee_id, ':', COALESCE(rb.gmt_modified::text, '')) AS value
+            FROM reimbursement_order rb
+            JOIN purchase_order po ON po.id = rb.source_id
+            WHERE po.order_id = #{orderId} AND po.is_deleted = false
+              AND rb.source_type = 'PURCHASE' AND rb.is_deleted = false
+            UNION ALL
+            SELECT CONCAT('pay:', pay.id, ':', pay.version, ':', pay.status, ':', pay.amount, ':',
+                pay.payment_number, ':', pay.payee_id, ':', pay.payee_name, ':', pay.account_name, ':',
+                pay.bank_name, ':', pay.account_no, ':', pay.source_type, ':', pay.source_id, ':',
+                pay.purchase_order_id, ':', pay.revision_id, ':', COALESCE(pay.payment_stage, '')) AS value
+            FROM payment_order pay
+            JOIN purchase_order po ON po.id = pay.purchase_order_id
+            WHERE po.order_id = #{orderId} AND po.is_deleted = false AND pay.is_deleted = false
+            UNION ALL
+            SELECT CONCAT('rc:', rc.id, ':', rc.version, ':', rc.status) AS value
+            FROM purchase_order_receipt rc
+            JOIN purchase_order_revision pr ON pr.id = rc.revision_id
+            JOIN purchase_order po ON po.id = pr.purchase_order_id
+            WHERE po.order_id = #{orderId} AND po.is_deleted = false AND pr.is_deleted = false AND rc.is_deleted = false
+            UNION ALL
+            SELECT CONCAT('iv:', iv.id, ':', iv.version, ':', iv.status, ':', iv.invoice_number, ':', iv.total_amount) AS value
+            FROM purchase_order_invoice iv
+            JOIN purchase_order_revision pr ON pr.id = iv.revision_id
+            JOIN purchase_order po ON po.id = pr.purchase_order_id
+            WHERE po.order_id = #{orderId} AND po.is_deleted = false AND pr.is_deleted = false AND iv.is_deleted = false
+            UNION ALL
+            SELECT CONCAT('ft:', ft.id, ':', ft.version, ':', ft.status, ':', ft.amount) AS value
+            FROM fund_transaction ft
+            WHERE ft.order_id = #{orderId} AND ft.is_deleted = false
         ) finance_state
     </select>
 

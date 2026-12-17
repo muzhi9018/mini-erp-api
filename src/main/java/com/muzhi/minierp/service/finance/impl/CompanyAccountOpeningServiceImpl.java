@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.muzhi.minierp.entity.finance.CompanyAccount;
 import com.muzhi.minierp.entity.finance.CompanyAccountOpening;
+import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.HttpStatus;
 import com.muzhi.minierp.exception.BusinessException;
 import com.muzhi.minierp.mapper.finance.CompanyAccountMapper;
@@ -76,7 +77,7 @@ public class CompanyAccountOpeningServiceImpl extends ServiceImpl<CompanyAccount
         cutoffAt = FundTimePrecision.toDatabasePrecision(cutoffAt);
         BigDecimal openingBalance = form.getOpeningBalance();
         boolean invalidBalance = openingBalance == null || openingBalance.signum() < 0
-                || openingBalance.compareTo(new BigDecimal("1000000000000000000")) >= 0
+                || openingBalance.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0
                 || openingBalance.stripTrailingZeros().scale() > 2;
         Assert.isTrue(invalidBalance, "finance.opening.balance-invalid", "期初余额不能为负，最多两位小数");
         boolean future = cutoffAt.isAfter(OffsetDateTime.now());

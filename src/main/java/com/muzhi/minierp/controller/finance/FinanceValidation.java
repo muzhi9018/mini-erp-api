@@ -9,9 +9,9 @@ import com.muzhi.minierp.vo.finance.CompanyAccountReconciliationVO;
 import com.muzhi.minierp.vo.finance.CompanyAccountVO;
 import com.muzhi.minierp.vo.finance.CostItemVO;
 import com.muzhi.minierp.vo.finance.FundTransactionVO;
-import com.muzhi.minierp.vo.finance.OrderCompletionVO;
-import com.muzhi.minierp.vo.finance.OrderCostVO;
-import com.muzhi.minierp.vo.finance.OrderPaymentVO;
+import com.muzhi.minierp.vo.finance.SalesOrderCompletionVO;
+import com.muzhi.minierp.vo.finance.SalesOrderCostVO;
+import com.muzhi.minierp.vo.finance.SalesOrderPaymentVO;
 import com.muzhi.minierp.vo.finance.PaymentAccountVO;
 
 import java.math.BigDecimal;
@@ -92,7 +92,7 @@ public final class FinanceValidation {
     /**
      * 校验收款表单，凭证至少一份，金额使用订单币种且最多两位小数。
      */
-    public static void payment(OrderPaymentVO form) {
+    public static void payment(SalesOrderPaymentVO form) {
         Assert.isNull(form, "order.payment.form-required", "请提交收款信息");
         FinanceValidation.id(form.getOrderId());
         Assert.isNull(form.getOrderId(), "order.payment.order-required", "请指定所属订单");
@@ -119,7 +119,7 @@ public final class FinanceValidation {
     /**
      * 校验待审核列表筛选，status 为空时不限制状态。
      */
-    public static void paymentQuery(OrderPaymentVO query) {
+    public static void paymentQuery(SalesOrderPaymentVO query) {
         if (query == null) {
             return;
         }
@@ -132,7 +132,7 @@ public final class FinanceValidation {
         FinanceValidation.text(query.getRecorderName(), 128);
     }
 
-    public static void reject(OrderPaymentVO reference) {
+    public static void reject(SalesOrderPaymentVO reference) {
         FinanceValidation.review(reference);
         String reason = reference.getRejectReason();
         boolean missing = reason == null || reason.isBlank();
@@ -143,7 +143,7 @@ public final class FinanceValidation {
     /**
      * 通过和驳回均须提交审核时查看的收款版本，避免空版本跳过乐观锁。
      */
-    public static void review(OrderPaymentVO reference) {
+    public static void review(SalesOrderPaymentVO reference) {
         Assert.isNull(reference, "order.payment.form-required", "请提交审核结果");
         FinanceValidation.id(reference.getId());
         Integer version = reference.getVersion();
@@ -154,7 +154,7 @@ public final class FinanceValidation {
     /**
      * 校验人工成本，金额固定 CNY 且必须大于 0。
      */
-    public static void cost(OrderCostVO form) {
+    public static void cost(SalesOrderCostVO form) {
         Assert.isNull(form, "order.cost.form-required", "请提交成本信息");
         FinanceValidation.id(form.getOrderId());
         Assert.isNull(form.getOrderId(), "order.cost.order-required", "请指定所属订单");
@@ -170,13 +170,13 @@ public final class FinanceValidation {
     /**
      * 校验完结输入，结算金额允许 0，参考汇率选填且必须为正数。
      */
-    public static void completion(OrderCompletionVO form) {
+    public static void completion(SalesOrderCompletionVO form) {
         Assert.isNull(form, "order.completion.form-required", "请提交完结信息");
         FinanceValidation.id(form.getOrderId());
         Assert.isNull(form.getOrderId(), "order.completion.order-required", "请指定所属订单");
         BigDecimal settlement = form.getSettlementAmount();
         boolean invalidSettlement = settlement == null || settlement.signum() < 0
-                || settlement.compareTo(FinanceValidation.amountUpperExclusive()) >= 0
+                || settlement.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0
                 || settlement.stripTrailingZeros().scale() > 2;
         Assert.isTrue(invalidSettlement, "order.completion.settlement-invalid",
                 "不含税结算金额不能为负，最多两位小数");
@@ -190,7 +190,7 @@ public final class FinanceValidation {
     /**
      * 正式完结必须回传预览版本，不能跳过财务数据变化确认。
      */
-    public static void completionConfirmation(OrderCompletionVO form) {
+    public static void completionConfirmation(SalesOrderCompletionVO form) {
         FinanceValidation.completion(form);
         String previewVersion = form.getPreviewVersion();
         boolean invalid = previewVersion == null || !previewVersion.matches("[0-9a-f]{32}");
@@ -416,7 +416,7 @@ public final class FinanceValidation {
     private static void signedNonZeroAmount(BigDecimal amount, String code, String message) {
         Assert.isNull(amount, code, message);
         boolean invalid = amount.signum() == 0
-                || amount.abs().compareTo(FinanceValidation.amountUpperExclusive()) >= 0
+                || amount.abs().compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0
                 || amount.stripTrailingZeros().scale() > 2;
         Assert.isTrue(invalid, code, message);
     }
@@ -442,7 +442,7 @@ public final class FinanceValidation {
         Assert.isNull(amount, code, message);
         boolean invalid = allowZero ? amount.signum() < 0 : amount.signum() <= 0;
         Assert.isTrue(invalid, code, message);
-        boolean overflow = amount.compareTo(FinanceValidation.amountUpperExclusive()) >= 0
+        boolean overflow = amount.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0
                 || amount.stripTrailingZeros().scale() > 2;
         Assert.isTrue(overflow, code, message);
     }
@@ -451,9 +451,5 @@ public final class FinanceValidation {
         boolean missing = value == null || value.isBlank();
         Assert.isTrue(missing, code, message);
         FinanceValidation.text(value, maximum);
-    }
-
-    private static BigDecimal amountUpperExclusive() {
-        return new BigDecimal("1000000000000000000");
     }
 }

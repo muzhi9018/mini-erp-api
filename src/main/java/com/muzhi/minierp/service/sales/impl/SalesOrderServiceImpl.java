@@ -7,7 +7,7 @@ import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.muzhi.minierp.entity.finance.OrderPayment;
+import com.muzhi.minierp.entity.finance.SalesOrderPayment;
 import com.muzhi.minierp.entity.sales.Quotation;
 import com.muzhi.minierp.entity.sales.QuotationItem;
 import com.muzhi.minierp.entity.sales.SalesOrder;
@@ -20,7 +20,7 @@ import com.muzhi.minierp.enums.DefaultRoleEnum;
 import com.muzhi.minierp.enums.OrderEnum;
 import com.muzhi.minierp.enums.TeamEnum;
 import com.muzhi.minierp.exception.BusinessException;
-import com.muzhi.minierp.mapper.finance.OrderPaymentMapper;
+import com.muzhi.minierp.mapper.finance.SalesOrderPaymentMapper;
 import com.muzhi.minierp.mapper.sales.QuotationItemMapper;
 import com.muzhi.minierp.mapper.sales.QuotationMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderItemMapper;
@@ -34,7 +34,7 @@ import com.muzhi.minierp.model.sales.SalesOrderChangeSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.product.IProductSnapshotService;
 import com.muzhi.minierp.service.sales.ISalesOrderService;
-import com.muzhi.minierp.service.sales.OrderChangeRecorder;
+import com.muzhi.minierp.service.sales.SalesOrderChangeRecorder;
 import com.muzhi.minierp.service.sales.SubmissionHash;
 import com.muzhi.minierp.util.Assert;
 import com.muzhi.minierp.util.BeanConvertUtils;
@@ -76,9 +76,9 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
     /**
      * 全量订单查询权限，未授权时按销售员本人范围查询。
      */
-    private static final String QUERY_ALL_AUTHORITY = "sales-manager:order:query-all";
+    private static final String QUERY_ALL_AUTHORITY = "sales-manager:sales-order:query-all";
 
-    private final OrderChangeRecorder changes;
+    private final SalesOrderChangeRecorder changes;
 
     private final QuotationMapper quotationMapper;
 
@@ -90,7 +90,7 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
 
     private final AgentMapper agentMapper;
 
-    private final OrderPaymentMapper orderPaymentMapper;
+    private final SalesOrderPaymentMapper salesOrderPaymentMapper;
 
     private final SysUserMapper sysUserMapper;
 
@@ -125,6 +125,8 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         List<SalesOrderItem> items = quotation == null ? this.directItems(form) : this.quotationItems(quotation);
         BigDecimal total = quotation == null ? this.totalOf(items) : quotation.getTotalAmount();
         Assert.isNull(total, "order.amount-required", "订单总售价不能为空");
+        boolean overflow = total.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0;
+        Assert.isTrue(overflow, "order.amount-overflow", "订单金额超出支持范围");
         header.setSource(quotation == null ? OrderEnum.Source.DIRECT.getCode() : OrderEnum.Source.QUOTATION.getCode());
         header.setQuotationId(quotation == null ? null : quotation.getId());
         this.applyContent(header, form, quotation, total);
@@ -513,7 +515,7 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         if (completed || OrderEnum.Status.CANCELLED.getCode().equals(order.getStatus())) {
             return;
         }
-        BigDecimal effective = orderPaymentMapper.selectAmountTotal(order.getId(), OrderEnum.PaymentStatus.EFFECTIVE.getCode());
+        BigDecimal effective = salesOrderPaymentMapper.selectAmountTotal(order.getId(), OrderEnum.PaymentStatus.EFFECTIVE.getCode());
         BigDecimal received = effective == null ? BigDecimal.ZERO : effective;
         BigDecimal receivable = order.getTotalAmount().add(order.getTaxAmount());
         OrderEnum.Status target = received.compareTo(receivable) >= 0
@@ -541,9 +543,9 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
             return;
         }
         List<Long> orderIds = views.stream().map(SalesOrderVO::getId).toList();
-        List<OrderPayment> effective = orderPaymentMapper.selectAmountTotals(orderIds,
+        List<SalesOrderPayment> effective = salesOrderPaymentMapper.selectAmountTotals(orderIds,
                 OrderEnum.PaymentStatus.EFFECTIVE.getCode());
-        List<OrderPayment> pending = orderPaymentMapper.selectAmountTotals(orderIds,
+        List<SalesOrderPayment> pending = salesOrderPaymentMapper.selectAmountTotals(orderIds,
                 OrderEnum.PaymentStatus.PENDING.getCode());
         Map<Long, BigDecimal> effectiveMap = SalesOrderServiceImpl.amountMap(effective);
         Map<Long, BigDecimal> pendingMap = SalesOrderServiceImpl.amountMap(pending);
@@ -553,7 +555,7 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
                 .toList();
         Map<Long, BigDecimal> historical = Map.of();
         if (!cancelledIds.isEmpty()) {
-            List<OrderPayment> totals = orderPaymentMapper.selectBeforeCancel(cancelledIds,
+            List<SalesOrderPayment> totals = salesOrderPaymentMapper.selectBeforeCancel(cancelledIds,
                     OrderEnum.PaymentStatus.EFFECTIVE.getCode());
             historical = SalesOrderServiceImpl.amountMap(totals);
         }
@@ -567,9 +569,9 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         }
     }
 
-    private static Map<Long, BigDecimal> amountMap(List<OrderPayment> totals) {
+    private static Map<Long, BigDecimal> amountMap(List<SalesOrderPayment> totals) {
         Map<Long, BigDecimal> amounts = new HashMap<>();
-        for (OrderPayment total : totals) {
+        for (SalesOrderPayment total : totals) {
             amounts.put(total.getOrderId(), total.getAmount());
         }
         return amounts;
@@ -689,19 +691,19 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
      * 订单行锁串行化收款写入，作废只改变状态并保留审核和凭证。
      */
     private void voidPayments(Long orderId) {
-        LambdaQueryWrapper<OrderPayment> query = Wrappers.lambdaQuery();
-        query.eq(OrderPayment::getOrderId, orderId);
-        List<OrderPayment> payments = orderPaymentMapper.selectList(query);
-        for (OrderPayment payment : payments) {
+        LambdaQueryWrapper<SalesOrderPayment> query = Wrappers.lambdaQuery();
+        query.eq(SalesOrderPayment::getOrderId, orderId);
+        List<SalesOrderPayment> payments = salesOrderPaymentMapper.selectList(query);
+        for (SalesOrderPayment payment : payments) {
             SalesOrderChangeSnapshot before = changes.snapshot(payment);
-            OrderPayment patch = new OrderPayment();
+            SalesOrderPayment patch = new SalesOrderPayment();
             patch.setId(payment.getId());
             patch.setVersion(payment.getVersion());
             patch.setStatusBeforeVoid(payment.getStatus());
             patch.setStatus(OrderEnum.PaymentStatus.VOIDED.getCode());
-            int updated = orderPaymentMapper.updateById(patch);
+            int updated = salesOrderPaymentMapper.updateById(patch);
             Assert.isTrue(updated != 1, "order.payment.version-conflict", "收款已更新，请重新核对后审核");
-            OrderPayment saved = orderPaymentMapper.selectById(payment.getId());
+            SalesOrderPayment saved = salesOrderPaymentMapper.selectById(payment.getId());
             changes.payment(saved, OrderEnum.ChangeAction.VOID, before);
         }
     }

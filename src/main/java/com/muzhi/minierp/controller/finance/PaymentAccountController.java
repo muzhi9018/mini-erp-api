@@ -36,7 +36,7 @@ public class PaymentAccountController {
      * 收款录入只需要启用账户，账户维护使用列表接口。
      */
     @GetMapping("/options")
-    @PreAuthorize("hasAnyAuthority('finance-manager:payment-account:query', 'sales-manager:order:payment-create', 'finance-manager:order-payment:create')")
+    @PreAuthorize("hasAnyAuthority('finance-manager:payment-account:query', 'sales-manager:sales-order:payment-create', 'finance-manager:sales-order-payment:create')")
     public JsonResult<List<PaymentAccountVO>> options() {
         List<PaymentAccountVO> result = paymentAccountService.options();
         return JsonResult.success(result);

@@ -20,7 +20,7 @@ import com.muzhi.minierp.model.finance.UnknownPaymentPosting;
 public interface IFundPostingService {
 
     /**
-     * 订单实际 CNY 结算收入入账，来源为 order_completion.id，允许零金额。
+     * 订单实际 CNY 结算收入入账，来源为 sales_order_completion.id，允许零金额。
      */
     FundTransaction postOrderSettlement(OrderSettlementPosting posting);
 

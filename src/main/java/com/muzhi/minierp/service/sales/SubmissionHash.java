@@ -2,7 +2,7 @@ package com.muzhi.minierp.service.sales;
 
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONWriter;
-import com.muzhi.minierp.vo.finance.OrderPaymentVO;
+import com.muzhi.minierp.vo.finance.SalesOrderPaymentVO;
 import com.muzhi.minierp.vo.sales.SalesOrderItemVO;
 import com.muzhi.minierp.vo.sales.SalesOrderVO;
 
@@ -54,7 +54,7 @@ public final class SubmissionHash {
     /**
      * 在补充默认收款时间和账户快照之前计算，凭证顺序参与摘要。
      */
-    public static String digest(OrderPaymentVO form) {
+    public static String digest(SalesOrderPaymentVO form) {
         List<?> values = Arrays.asList(
                 form.getOrderId(), form.getCategory(), form.getAmount().stripTrailingZeros(),
                 form.getPaidAt(), form.getPaymentAccountId(), form.getAttachmentIds(), form.getRemark(),

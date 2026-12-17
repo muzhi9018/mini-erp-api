@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.muzhi.minierp.mapper.finance.ReimbursementOrderMapper">
+
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.finance.ReimbursementOrder" useCache="false" flushCache="true">
+        SELECT *
+        FROM reimbursement_order
+        WHERE id = #{id} AND is_deleted = false
+        FOR UPDATE
+    </select>
+
+    <select id="selectActiveByPurchaseOrderForUpdate" resultType="com.muzhi.minierp.entity.finance.ReimbursementOrder" useCache="false" flushCache="true">
+        SELECT *
+        FROM reimbursement_order
+        WHERE source_type = 'PURCHASE'
+          AND source_id = #{purchaseOrderId}
+          AND status &lt;&gt; 'VOIDED'
+          AND is_deleted = false
+        FOR UPDATE
+    </select>
+
+    <sql id="reimbursementFilteredCte">
+        WITH RECURSIVE filtered AS (
+            SELECT rb.*
+            FROM reimbursement_order rb
+            LEFT JOIN purchase_order po
+              ON rb.source_type = 'PURCHASE'
+             AND po.id = rb.source_id
+             AND po.is_deleted = false
+            WHERE rb.is_deleted = false
+            <if test="query != null">
+                <if test="query.status != null and query.status != ''">
+                    AND rb.status = #{query.status}
+                </if>
+                <if test="query.employeeId != null">
+                    AND rb.employee_id = #{query.employeeId}
+                </if>
+            </if>
+            <if test="!finance">
+                AND rb.employee_id = #{currentUserId}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    STRPOS(LOWER(COALESCE(rb.reimbursement_number, '')), LOWER(#{keyword})) &gt; 0
+                    OR (
+                        po.id IS NOT NULL
+                        AND STRPOS(LOWER(COALESCE(po.purchase_number, '')), LOWER(#{keyword})) &gt; 0
+                    )
+                )
+            </if>
+        ),
+        chain AS (
+            SELECT t.id,
+                   p.id AS payment_id,
+                   t.status,
+                   t.amount
+            FROM payment_order p
+            JOIN filtered f
+              ON f.id = p.source_id
+             AND p.source_type = 'REIMBURSEMENT'
+             AND p.is_deleted = false
+            JOIN fund_transaction t
+              ON t.transaction_type = 'PAYMENT'
+             AND t.source_detail_id = p.id
+             AND t.source_number = p.payment_number
+             AND t.is_deleted = false
+            UNION ALL
+            SELECT child.id,
+                   root.payment_id,
+                   child.status,
+                   child.amount
+            FROM fund_transaction child
+            JOIN chain root ON child.original_transaction_id = root.id
+            WHERE child.is_deleted = false
+        ),
+        net AS (
+            SELECT payment_id,
+                   COALESCE(-SUM(CASE WHEN status = 'POSTED' THEN amount ELSE 0 END), 0) AS net_paid_amount
+            FROM chain
+            GROUP BY payment_id
+        ),
+        paid AS (
+            SELECT p.source_id AS reimbursement_id,
+                   COALESCE(SUM(COALESCE(n.net_paid_amount, 0)), 0) AS paid_amount
+            FROM payment_order p
+            JOIN filtered f ON f.id = p.source_id
+            LEFT JOIN net n ON n.payment_id = p.id
+            WHERE p.source_type = 'REIMBURSEMENT'
+              AND p.is_deleted = false
+            GROUP BY p.source_id
+        )
+    </sql>
+
+    <select id="selectReimbursementOrderPage" resultType="com.muzhi.minierp.entity.finance.ReimbursementOrder" useCache="false">
+        <include refid="reimbursementFilteredCte"/>
+        SELECT filtered.*
+        FROM filtered
+        ORDER BY filtered.gmt_create DESC, filtered.id DESC
+    </select>
+
+    <select id="selectReimbursementOrderStat" resultType="com.muzhi.minierp.vo.finance.ReimbursementOrderStatVO" useCache="false">
+        <include refid="reimbursementFilteredCte"/>
+        SELECT COUNT(*) AS total_count,
+               COALESCE(SUM(CASE WHEN f.status &lt;&gt; 'VOIDED' THEN f.amount ELSE 0 END), 0) AS total_amount,
+               COALESCE(SUM(COALESCE(p.paid_amount, 0)), 0) AS reimbursed_amount,
+               COUNT(*) FILTER (WHERE f.status = 'PENDING') AS pending_count,
+               COUNT(*) FILTER (WHERE f.status = 'REJECTED') AS rejected_count
+        FROM filtered f
+        LEFT JOIN paid p ON p.reimbursement_id = f.id
+    </select>
+
+</mapper>

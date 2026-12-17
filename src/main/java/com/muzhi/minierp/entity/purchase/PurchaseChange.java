@@ -1,11 +1,15 @@
 package com.muzhi.minierp.entity.purchase;
 
+import com.alibaba.fastjson2.annotation.JSONField;
 import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.muzhi.minierp.handler.type.JsonbTypeHandler;
+import com.muzhi.minierp.handler.type.VaultUuidTypeHandler;
+import com.muzhi.minierp.model.purchase.PurchaseChangeSnapshot;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -13,6 +17,7 @@ import lombok.ToString;
 import java.io.Serial;
 import java.io.Serializable;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 /**
  * <p>
@@ -25,7 +30,7 @@ import java.time.OffsetDateTime;
 @Getter
 @Setter
 @ToString
-@TableName("purchase_change")
+@TableName(value = "purchase_change", autoResultMap = true)
 public class PurchaseChange implements Serializable {
 
     @Serial
@@ -113,24 +118,26 @@ public class PurchaseChange implements Serializable {
     /**
      * 操作前快照，新增时为空
      */
-    @TableField("before_data")
-    private Object beforeData;
+    @TableField(value = "before_data", typeHandler = JsonbTypeHandler.class)
+    private PurchaseChangeSnapshot beforeData;
 
     /**
      * 操作后快照，含本次结果及所涉单据和凭证
      */
-    @TableField("after_data")
-    private Object afterData;
+    @TableField(value = "after_data", typeHandler = JsonbTypeHandler.class)
+    private PurchaseChangeSnapshot afterData;
 
     /**
      * 主操作的人工提交幂等键
      */
-    @TableField("request_id")
-    private Object requestId;
+    @TableField(value = "request_id", typeHandler = VaultUuidTypeHandler.class)
+    private UUID requestId;
 
     /**
      * 请求内容的 SHA-256 摘要
      */
+    @JSONField(serialize = false, deserialize = false)
+    @ToString.Exclude
     @TableField("request_hash")
     private String requestHash;
 }

@@ -8,7 +8,7 @@
 
 - 所有接口使用 ERP 登录态，响应统一为 `JsonResult<T>`。先检查 `success`，失败提示读取 `message`，同一业务错误按请求语言返回国际化提示。
 - 列表统一使用 `pageNum`、`pageSize`，默认 `1`、`15`，分页数据读取 `data.records`。
-- 业务 ID 在 JavaScript 中保持字符串。金额为 JSON 数值，使用 `BigDecimal` 语义，币种固定为 `CNY`，最多两位小数；写入金额绝对值上限为 `1000000000000000000`（不含）。
+- 业务 ID 在 JavaScript 中保持字符串。金额为 JSON 数值，使用 `BigDecimal` 语义，币种固定为 `CNY`，最多两位小数；写入金额绝对值上限为 `100000000000000`（不含）。
 - 时间字段为带时区的 ISO-8601，例如 `2026-12-15T10:00:00+08:00`。实际发生日期、系统入账日期等筛选参数为 `YYYY-MM-DD`，按 `Asia/Taipei` 自然日解释，包含起止当天。
 - 内部公司账户与服务商收款账户 `payment_account` 完全独立。账户资料通过 `companyAccount` 接口维护，不得用服务商账户承载内部余额或流水。
 - 公司账户过期判断使用账户 `version` 乐观锁。写入时提交打开编辑页看到的 `version`；成功后版本递增。版本冲突时重新读取并核对，禁止自动替换版本重试。
@@ -168,7 +168,7 @@
 
 | 方法 | 参数模型 | 业务用途 | `sourceId` 约定 |
 | --- | --- | --- | --- |
-| `postOrderSettlement` | `OrderSettlementPosting` | 订单实际 CNY 结算收入 | `order_completion.id`，并校验 `order_id` 一致 |
+| `postOrderSettlement` | `OrderSettlementPosting` | 订单实际 CNY 结算收入 | `sales_order_completion.id`，并校验 `order_id` 一致 |
 | `postPayment` / `postPayroll` / `postCommission` | `PaymentPosting` | 付款执行、工资发放及代理佣金发放支出，业务类型由方法固定 | 实际执行记录 ID |
 | `postOpeningAdjustment` | `OpeningAdjustmentPosting` | 期初余额留痕调整 | 本次调整事件 ID，来源单号为 `OPENING-<启账ID>` |
 | `postRefund` | `RefundPosting` | 真实 CNY 退款或退回 | 本次退款事件 ID，`originalTransactionId` 指向原有效记录 |

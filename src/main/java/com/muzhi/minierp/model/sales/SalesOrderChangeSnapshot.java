@@ -4,9 +4,9 @@ import com.alibaba.fastjson2.JSONWriter;
 import com.alibaba.fastjson2.annotation.JSONField;
 import com.alibaba.fastjson2.annotation.JSONType;
 import com.alibaba.fastjson2.filter.PropertyPreFilter;
-import com.muzhi.minierp.entity.finance.OrderPayment;
+import com.muzhi.minierp.entity.finance.SalesOrderPayment;
 import com.muzhi.minierp.entity.sales.SalesOrder;
-import com.muzhi.minierp.vo.finance.OrderPaymentVO;
+import com.muzhi.minierp.vo.finance.SalesOrderPaymentVO;
 import io.github.linpeilie.annotations.AutoMapper;
 import io.github.linpeilie.annotations.AutoMappers;
 import lombok.Getter;
@@ -33,8 +33,8 @@ import java.util.Set;
 @ToString
 @JSONType(serializeFilters = SalesOrderChangeSnapshot.ScopeFilter.class)
 @AutoMappers({
-        @AutoMapper(target = OrderPayment.class, convertGenerate = false),
-        @AutoMapper(target = OrderPaymentVO.class, reverseConvertGenerate = false)
+        @AutoMapper(target = SalesOrderPayment.class, convertGenerate = false),
+        @AutoMapper(target = SalesOrderPaymentVO.class, reverseConvertGenerate = false)
 })
 public class SalesOrderChangeSnapshot implements Serializable {
 

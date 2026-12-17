@@ -44,7 +44,7 @@ public class SalesOrderController {
      * 选品查询只返回启用的商品和 SKU，允许零库存及缺少参考售价的项目。
      */
     @GetMapping("/sku/options")
-    @PreAuthorize("hasAuthority('sales-manager:order:create')")
+    @PreAuthorize("hasAuthority('sales-manager:sales-order:create')")
     public JsonResult<IPage<ProductOptionVO>> options(ProductQueryVO query,
             @RequestParam(defaultValue = "1") Integer pageNum,
             @RequestParam(defaultValue = "15") Integer pageSize) {
@@ -57,9 +57,9 @@ public class SalesOrderController {
      * 正式创建订单，报价转单与直接建单都只取响应中的正式单号。
      */
     @PostMapping("/create")
-    @PreAuthorize("hasAuthority('sales-manager:order:create')")
+    @PreAuthorize("hasAuthority('sales-manager:sales-order:create')")
     public JsonResult<SalesOrderVO> create(@RequestBody SalesOrderVO form) {
-        OrderValidation.create(form);
+        SalesOrderValidation.create(form);
         SalesOrderVO result = salesOrderService.create(form);
         return JsonResult.success(result);
     }
@@ -68,13 +68,13 @@ public class SalesOrderController {
      * 本人订单默认只查询自己所属，全量查询另行授权。
      */
     @GetMapping("/list")
-    @PreAuthorize("hasAnyAuthority('sales-manager:order:query', 'sales-manager:order:query-all')")
+    @PreAuthorize("hasAnyAuthority('sales-manager:sales-order:query', 'sales-manager:sales-order:query-all')")
     public JsonResult<IPage<SalesOrderVO>> list(
             SalesOrderVO query,
             @RequestParam(defaultValue = "1") Integer pageNum,
             @RequestParam(defaultValue = "15") Integer pageSize) {
-        OrderValidation.page(pageNum, pageSize);
-        OrderValidation.list(query);
+        SalesOrderValidation.page(pageNum, pageSize);
+        SalesOrderValidation.list(query);
         IPage<SalesOrderVO> result = salesOrderService.list(query, pageNum, pageSize);
         return JsonResult.success(result);
     }
@@ -83,9 +83,9 @@ public class SalesOrderController {
      * 读取订单详情，系统商品行带出冻结快照。
      */
     @GetMapping("/detail")
-    @PreAuthorize("hasAnyAuthority('sales-manager:order:query', 'sales-manager:order:query-all')")
+    @PreAuthorize("hasAnyAuthority('sales-manager:sales-order:query', 'sales-manager:sales-order:query-all')")
     public JsonResult<SalesOrderVO> detail(@RequestParam Long id) {
-        OrderValidation.id(id);
+        SalesOrderValidation.id(id);
         SalesOrderVO result = salesOrderService.detail(id);
         return JsonResult.success(result);
     }
@@ -94,7 +94,7 @@ public class SalesOrderController {
      * 预览当前建单归属。
      */
     @GetMapping("/ownership")
-    @PreAuthorize("hasAuthority('sales-manager:order:create')")
+    @PreAuthorize("hasAuthority('sales-manager:sales-order:create')")
     public JsonResult<SalesOrderVO> ownership() {
         SalesOrderVO result = salesOrderService.previewOwnership();
         return JsonResult.success(result);
@@ -104,12 +104,12 @@ public class SalesOrderController {
      * 按当前订单版本取消，保留取消原因及原收款事实。
      */
     @PostMapping("/cancel")
-    @PreAuthorize("hasAuthority('sales-manager:order:cancel')")
+    @PreAuthorize("hasAuthority('sales-manager:sales-order:cancel')")
     public JsonResult<SalesOrderVO> cancel(@RequestBody SalesOrderVO form) {
         this.validateVersion(form);
         String reason = form.getCancelReason();
         Assert.isTrue(reason == null || reason.isBlank(), "order.cancel-reason", "请填写取消原因");
-        OrderValidation.text(reason, 1024);
+        SalesOrderValidation.text(reason, 1024);
         SalesOrderVO result = salesOrderService.cancel(form);
         return JsonResult.success(result);
     }
@@ -118,18 +118,18 @@ public class SalesOrderController {
      * 同一次保存的订单及商品行备注共用一个订单版本。
      */
     @PostMapping("/remark")
-    @PreAuthorize("hasAuthority('sales-manager:order:update')")
+    @PreAuthorize("hasAuthority('sales-manager:sales-order:update')")
     public JsonResult<SalesOrderVO> remark(@RequestBody SalesOrderVO form) {
         this.validateVersion(form);
-        OrderValidation.text(form.getRemark(), 1024);
+        SalesOrderValidation.text(form.getRemark(), 1024);
         if (form.getItems() != null) {
             Set<Long> ids = new HashSet<>();
             for (SalesOrderItemVO line : form.getItems()) {
                 Assert.isNull(line, "order.id-invalid", "商品行无效");
-                OrderValidation.id(line.getId());
+                SalesOrderValidation.id(line.getId());
                 boolean repeated = !ids.add(line.getId());
                 Assert.isTrue(repeated, "order.id-invalid", "商品行重复");
-                OrderValidation.text(line.getRemark(), 1024);
+                SalesOrderValidation.text(line.getRemark(), 1024);
             }
         }
         SalesOrderVO result = salesOrderService.updateRemark(form);
@@ -138,7 +138,7 @@ public class SalesOrderController {
 
     private void validateVersion(SalesOrderVO form) {
         Assert.isNull(form, "order.form-required", "请提交订单表单");
-        OrderValidation.id(form.getId());
+        SalesOrderValidation.id(form.getId());
         Integer version = form.getVersion();
         Assert.isTrue(version == null || version < 0 || version == Integer.MAX_VALUE,
                 "order.version-conflict", "订单已更新，请刷新后确认");
@@ -148,13 +148,13 @@ public class SalesOrderController {
      * 查询订单、商品行与可见收款的变更记录。
      */
     @GetMapping("/changes")
-    @PreAuthorize("hasAnyAuthority('sales-manager:order:query', 'sales-manager:order:query-all')")
+    @PreAuthorize("hasAnyAuthority('sales-manager:sales-order:query', 'sales-manager:sales-order:query-all')")
     public JsonResult<IPage<SalesOrderChangeVO>> changes(
             @RequestParam Long orderId,
             @RequestParam(defaultValue = "1") Integer pageNum,
             @RequestParam(defaultValue = "15") Integer pageSize) {
-        OrderValidation.id(orderId);
-        OrderValidation.page(pageNum, pageSize);
+        SalesOrderValidation.id(orderId);
+        SalesOrderValidation.page(pageNum, pageSize);
         IPage<SalesOrderChangeVO> result = salesOrderService.history(orderId, pageNum, pageSize);
         return JsonResult.success(result);
     }

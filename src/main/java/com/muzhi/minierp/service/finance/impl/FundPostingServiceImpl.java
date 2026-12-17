@@ -3,15 +3,17 @@ package com.muzhi.minierp.service.finance.impl;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.muzhi.minierp.entity.finance.CompanyAccount;
 import com.muzhi.minierp.entity.finance.FundTransaction;
-import com.muzhi.minierp.entity.finance.OrderCompletion;
+import com.muzhi.minierp.entity.finance.SalesOrderCompletion;
 import com.muzhi.minierp.entity.sales.SalesOrder;
+import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.FinanceEnum;
 import com.muzhi.minierp.enums.HttpStatus;
 import com.muzhi.minierp.enums.OrderEnum;
+import com.muzhi.minierp.enums.PurchaseEnum;
 import com.muzhi.minierp.mapper.finance.CompanyAccountMapper;
 import com.muzhi.minierp.mapper.finance.CompanyAccountOpeningMapper;
 import com.muzhi.minierp.mapper.finance.FundTransactionMapper;
-import com.muzhi.minierp.mapper.finance.OrderCompletionMapper;
+import com.muzhi.minierp.mapper.finance.SalesOrderCompletionMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
 import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.finance.AccountPostingState;
@@ -29,6 +31,7 @@ import com.muzhi.minierp.service.finance.IFundTransactionAttachmentService;
 import com.muzhi.minierp.service.finance.FundTimePrecision;
 import com.muzhi.minierp.service.finance.FundSubmissionHash;
 import com.muzhi.minierp.service.finance.FundTransactionEligibility;
+import com.muzhi.minierp.service.finance.PurchaseFundGuard;
 import com.muzhi.minierp.util.Assert;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -63,13 +66,15 @@ public class FundPostingServiceImpl implements IFundPostingService {
 
     private final CompanyAccountOpeningMapper companyAccountOpeningMapper;
 
-    private final OrderCompletionMapper orderCompletionMapper;
+    private final SalesOrderCompletionMapper salesOrderCompletionMapper;
 
     private final SalesOrderMapper salesOrderMapper;
 
     private final FundTransactionEligibility transactionEligibility;
 
     private final IFundTransactionAttachmentService fundTransactionAttachmentService;
+
+    private final PurchaseFundGuard purchaseFundGuard;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -92,7 +97,7 @@ public class FundPostingServiceImpl implements IFundPostingService {
         }
         FinanceEnum.TransactionType type = FinanceEnum.TransactionType.ORDER_SETTLEMENT;
         fundTransactionMapper.lockSource(type.getCode(), completionId);
-        OrderCompletion completion = orderCompletionMapper.selectForUpdate(completionId);
+        SalesOrderCompletion completion = salesOrderCompletionMapper.selectForUpdate(completionId);
         Assert.isNull(completion, "finance.fund.source-not-found", "订单完结来源不存在或已删除");
         SalesOrder order = salesOrderMapper.selectById(completion.getOrderId());
         Assert.isNull(order, "order.not-found", "订单不存在或已删除");
@@ -216,6 +221,7 @@ public class FundPostingServiceImpl implements IFundPostingService {
         if (existing != null) {
             return existing;
         }
+        PurchaseFundGuard.LockedPayment purchaseLock = purchaseFundGuard.beforeRefund(originalId);
         FundTransaction original = fundTransactionMapper.selectForUpdate(originalId);
         Assert.isNull(original, "finance.fund.transaction-not-found", "资金记录不存在或已删除");
         this.requireRefundable(original);
@@ -253,6 +259,10 @@ public class FundPostingServiceImpl implements IFundPostingService {
         refund.setRequestHash(requestHash);
         this.insertPosted(refund, account, state, actor, states);
         fundTransactionAttachmentService.append(refund.getId(), posting.getAttachmentIds());
+        if (purchaseLock != null) {
+            purchaseFundGuard.afterAdjustment(purchaseLock, PurchaseEnum.ChangeAction.FUND_REFUND,
+                    refund.getId(), refundAmount, reason);
+        }
         return fundTransactionMapper.selectById(refund.getId());
     }
 
@@ -276,6 +286,7 @@ public class FundPostingServiceImpl implements IFundPostingService {
                     existing.getOriginalTransactionId(), FinanceEnum.TransactionType.REPLACEMENT.getCode());
             return new FundTransactionCorrection(existing, replacement);
         }
+        PurchaseFundGuard.LockedPayment purchaseLock = purchaseFundGuard.beforeReverse(originalId);
         FundTransaction original = this.loadCorrectable(originalId);
         Long accountId = this.requireId(original.getAccountId(), "finance.fund.account-required",
                 "请选择公司账户");
@@ -296,6 +307,10 @@ public class FundPostingServiceImpl implements IFundPostingService {
         reversal.setRequestId(posting.getRequestId());
         reversal.setRequestHash(requestHash);
         this.insertPosted(reversal, account, state, actor, states);
+        if (purchaseLock != null) {
+            purchaseFundGuard.afterAdjustment(purchaseLock, PurchaseEnum.ChangeAction.FUND_REVERSE,
+                    reversal.getId(), original.getAmount().abs(), reason);
+        }
         return new FundTransactionCorrection(reversal, null);
     }
 
@@ -321,6 +336,8 @@ public class FundPostingServiceImpl implements IFundPostingService {
                     existing.getOriginalTransactionId(), FinanceEnum.TransactionType.REPLACEMENT.getCode());
             return new FundTransactionCorrection(existing, replacement);
         }
+        PurchaseFundGuard.LockedPayment purchaseLock = purchaseFundGuard.beforeCorrect(originalId,
+                correctedAmount);
         FundTransaction original = this.loadCorrectable(originalId);
         Long originalAccountId = this.requireId(original.getAccountId(), "finance.fund.account-required",
                 "请选择公司账户");
@@ -369,6 +386,10 @@ public class FundPostingServiceImpl implements IFundPostingService {
         } else {
             this.insertPosted(reversal, originalAccount, states.get(originalAccountId), actor, states);
             this.insertPosted(replacement, targetAccount, states.get(targetAccountId), actor, states);
+        }
+        if (purchaseLock != null) {
+            purchaseFundGuard.afterAdjustment(purchaseLock, PurchaseEnum.ChangeAction.FUND_CORRECT,
+                    replacement.getId(), correctedAmount, reason);
         }
         return new FundTransactionCorrection(reversal, replacement);
     }
@@ -561,6 +582,8 @@ public class FundPostingServiceImpl implements IFundPostingService {
         BigDecimal balanceAfter = balanceBefore.add(transaction.getAmount());
         boolean negative = balanceAfter.signum() < 0;
         Assert.isTrue(negative, "finance.fund.balance-insufficient", "公司账户账面余额不足，请核对后重试");
+        boolean overflow = balanceAfter.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0;
+        Assert.isTrue(overflow, "finance.fund.balance-overflow", "入账后公司账户余额超出支持范围");
         OffsetDateTime now = OffsetDateTime.now();
         long sequence = state.getLastSequence() + 1;
         transaction.setStatus(FinanceEnum.TransactionStatus.POSTED.getCode());
@@ -791,7 +814,7 @@ public class FundPostingServiceImpl implements IFundPostingService {
     private BigDecimal requireAmount(BigDecimal amount, boolean allowZero, String code, String message) {
         boolean invalid = amount == null
                 || (allowZero ? amount.signum() < 0 : amount.signum() <= 0)
-                || amount.compareTo(new BigDecimal("1000000000000000000")) >= 0
+                || amount.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0
                 || amount.stripTrailingZeros().scale() > 2;
         Assert.isTrue(invalid, code, message);
         return amount;
@@ -799,7 +822,7 @@ public class FundPostingServiceImpl implements IFundPostingService {
 
     private BigDecimal requireNonZeroAmount(BigDecimal amount) {
         boolean invalid = amount == null || amount.signum() == 0
-                || amount.abs().compareTo(new BigDecimal("1000000000000000000")) >= 0
+                || amount.abs().compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0
                 || amount.stripTrailingZeros().scale() > 2;
         Assert.isTrue(invalid, "finance.fund.amount-nonzero-invalid", "调整金额不能为零，最多两位小数");
         return amount;

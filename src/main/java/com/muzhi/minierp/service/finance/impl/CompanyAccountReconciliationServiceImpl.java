@@ -8,6 +8,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.muzhi.minierp.entity.finance.CompanyAccount;
 import com.muzhi.minierp.entity.finance.CompanyAccountReconciliation;
+import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.HttpStatus;
 import com.muzhi.minierp.mapper.finance.CompanyAccountMapper;
 import com.muzhi.minierp.mapper.finance.CompanyAccountOpeningMapper;
@@ -129,7 +130,7 @@ public class CompanyAccountReconciliationServiceImpl extends ServiceImpl<Company
 
     private void validateBankBalance(BigDecimal bankBalance) {
         boolean invalid = bankBalance == null || bankBalance.signum() < 0
-                || bankBalance.compareTo(new BigDecimal("1000000000000000000")) >= 0
+                || bankBalance.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0
                 || bankBalance.stripTrailingZeros().scale() > 2;
         Assert.isTrue(invalid, "finance.reconciliation.bank-balance-invalid", "银行余额不能为负，最多两位小数");
     }

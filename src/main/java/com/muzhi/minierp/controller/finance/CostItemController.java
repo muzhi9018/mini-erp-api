@@ -36,7 +36,7 @@ public class CostItemController {
      * 订单新增人工成本时只能选择启用的人工成本项。
      */
     @GetMapping("/options")
-    @PreAuthorize("hasAnyAuthority('finance-manager:cost-item:query', 'finance-manager:order-cost:create')")
+    @PreAuthorize("hasAnyAuthority('finance-manager:cost-item:query', 'finance-manager:sales-order-cost:create')")
     public JsonResult<List<CostItemVO>> options() {
         List<CostItemVO> result = costItemService.options();
         return JsonResult.success(result);

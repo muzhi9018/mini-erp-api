@@ -2,6 +2,7 @@ package com.muzhi.minierp.controller.team;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.muzhi.minierp.entity.team.TeamProfileChange;
+import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.TeamEnum;
 import com.muzhi.minierp.model.JsonResult;
 import com.muzhi.minierp.service.team.*;
@@ -148,8 +149,8 @@ public class SalespersonController {
         if (salary != null) {
             boolean invalid = Boolean.TRUE.equals(query.getClearBaseSalary())
                     || salary.signum() < 0 || salary.stripTrailingZeros().scale() > 2
-                    || salary.precision() - salary.scale() > 18;
-            Assert.isTrue(invalid, "team.salary-invalid", "基本工资须非负，整数最多18位，小数最多2位");
+                    || salary.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0;
+            Assert.isTrue(invalid, "team.salary-invalid", "基本工资须非负，整数最多14位，小数最多2位");
         }
     }
 }

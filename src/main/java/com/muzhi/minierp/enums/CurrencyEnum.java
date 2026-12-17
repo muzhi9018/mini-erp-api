@@ -2,6 +2,8 @@ package com.muzhi.minierp.enums;
 
 import lombok.Getter;
 
+import java.math.BigDecimal;
+
 /**
  * <p>
  * {@code CurrencyEnum}: 币种
@@ -23,6 +25,11 @@ public enum CurrencyEnum {
      */
     TWD("新台币", "TWD", "NT$"),
     ;
+
+    /**
+     * 普通金额按 numeric(20,6) 存储，绝对值必须小于 10 的 14 次方。
+     */
+    public static final BigDecimal AMOUNT_UPPER_EXCLUSIVE = new BigDecimal("100000000000000");
 
     private final String name;
 

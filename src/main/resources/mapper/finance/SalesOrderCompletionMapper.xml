@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.muzhi.minierp.mapper.finance.SalesOrderCompletionMapper">
+
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.finance.SalesOrderCompletion" useCache="false" flushCache="true">
+        SELECT *
+        FROM sales_order_completion
+        WHERE id = #{id} AND is_deleted = false
+        FOR UPDATE
+    </select>
+
+</mapper>

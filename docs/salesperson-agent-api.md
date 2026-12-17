@@ -43,7 +43,7 @@
 
 ## 基本工资
 
-销售员新增、编辑支持 `baseSalary`，单位 CNY，非负，最多 18 位整数、2 位小数。省略或传 null 保留，新增未填表示未配置。0 表示明确配置为零。清空时提交 `clearBaseSalary: true` 且不传金额。写入或清空须另有 `team-manager:salesperson:update-salary`，列表、详情和历史回读须另有 `team-manager:salesperson:salary-query`。历史按操作时的 `operatorRoleCode` 追溯。工资不写入订单或代理本人名单。
+销售员新增、编辑支持 `baseSalary`，单位 CNY，非负，最多 14 位整数、2 位小数。省略或传 null 保留，新增未填表示未配置。0 表示明确配置为零。清空时提交 `clearBaseSalary: true` 且不传金额。写入或清空须另有 `team-manager:salesperson:update-salary`，列表、详情和历史回读须另有 `team-manager:salesperson:salary-query`。历史按操作时的 `operatorRoleCode` 追溯。工资不写入订单或代理本人名单。
 
 ## 比例和关系一次保存
 

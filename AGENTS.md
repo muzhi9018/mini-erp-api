@@ -182,6 +182,9 @@ public interface OrderEnum {
 ### 建表与命名
 
 - SQL 关键字使用大写，如 `CREATE TABLE`、`WHERE`、`CHECK` 和 `COMMENT ON COLUMN`。表名、列名、索引名和约束名使用小写下划线，类型名和布尔字面量 `true`、`false` 使用小写。缩进使用 4 个空格。
+- 表名按业务归属统一命名。主表使用完整业务名称，如 `sales_order`、`purchase_order`。专属从表使用 `<完整主表名>_<用途>`，如 `sales_order_completion`、`sales_order_payment_attachment`、`purchase_order_receipt_item`。即使由其他模块处理，也保留所属主表的完整前缀。
+- 独立单据和公共配置按自身业务命名，如 `payment_order`、`reimbursement_order`、`payment_account`、`cost_item`。多个业务对象共用的表按共同业务域命名，如 `purchase_change`、`purchase_attachment`，不套用某一张主表的前缀。
+- 表改名时同步更新索引名、约束名、建表及删表脚本、实体映射、Mapper SQL、测试和后端文档中的相关引用。
 - 每张表依次写基本的 `CREATE TABLE`（列定义和主键）、索引和约束（唯一约束、唯一索引、普通索引、`CHECK`）、`COMMENT ON TABLE`、`COMMENT ON COLUMN`。索引注释放在索引和约束部分，字段注释按列定义顺序写，表注释和字段注释使用中文。
 - 排序列统一命名为 `sort_order`。
 - 业务表的乐观锁版本号统一使用 PostgreSQL `integer`，列定义为 `version integer DEFAULT 0 NOT NULL`。Java 对应类型为 `Integer`，实体的乐观锁字段使用 MyBatis-Plus `@Version`。快照和历史记录中引用的版本号保持相同类型，不加 `@Version`。密码库沿用现有版本字段约定。

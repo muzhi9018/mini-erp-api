@@ -4,17 +4,18 @@
 
 ## 安装
 
-- 空库可直接执行 [schema.sql](sql/schema.sql)，也可依次执行 [v1.0.0.sql](sql/v1.0.0.sql)（基础 28 张表）、[v1.1.0.sql](sql/v1.1.0.sql)（F0 新增 27 张 ERP 表）、[v1.2.0.sql](sql/v1.2.0.sql)（F1 新增 6 张公司资金表）和 [v1.3.0.sql](sql/v1.3.0.sql)（F2 新增 13 张采购表）。两种建库方式任选其一。
-- 已有基础 28 张表且 27 张 ERP 表均不存在时，只执行 [v1.1.0.sql](sql/v1.1.0.sql)。该版本已包含 F0 调整和整数版本字段，无需再运行下方迁移脚本。
-- 已具备 F0 表结构的库，升级到 F1 时仅执行 [v1.2.0.sql](sql/v1.2.0.sql)。[公司资金存储约定](company-funds-storage.md)说明公司账户期初启账与资金流水事务边界。
-- 已具备 F1 表结构的库，按[采购存储约定](purchase-storage.md#安装与升级)检查重复采购成本后，仅执行 [v1.3.0.sql](sql/v1.3.0.sql)。
+- 空库可直接执行 [schema.sql](sql/schema.sql) 创建 85 张表，也可依次执行 [v1.0.0.sql](sql/v1.0.0.sql)、[v1.1.0.sql](sql/v1.1.0.sql)、[v1.2.0.sql](sql/v1.2.0.sql)、[v1.3.0.sql](sql/v1.3.0.sql)、[v1.4.0.sql](sql/v1.4.0.sql)、[v1.5.0.sql](sql/v1.5.0.sql) 和 [v1.6.0.sql](sql/v1.6.0.sql)。两种方式任选其一。
+- 已按当前 v1.4.0 建库时，依次执行 v1.5.0（F4 人员发放 5 张表）和 v1.6.0（F5 问题订单 5 张表）。两份脚本只新增表及其索引、约束、注释。
+- 仅保留 v1.0.0 的 28 张基础表时，确认 57 张业务表均不存在后，从 v1.1.0 起按顺序执行。重建后按[采购存储约定](purchase-storage.md#安装与升级)核对系统采购成本项。
+- 销售订单和采购单专属表分别使用 `sales_order_` 和 `purchase_order_` 前缀。旧库不会自动改名。[手动删表脚本](sql/manual/drop-v1.1-v1.4.sql)仅覆盖 v1.1～v1.4 的新旧表名。已有发放或问题记录的库请勿单独删除其来源表。
+- 各表的最新字段、索引和约束均在首次建表的版本中定义。v1.1.0 已包含采购成本来源唯一索引、完结和修订结构，v1.2.0 已包含资金流水往来对象的长度调整。仅执行后续版本不会更新旧表。
 
 ### 已安装旧版 ERP 业务表的库
 - 已有库在商品、报价、团队和[首版订单](sql/20261203_order.sql)表齐备后，执行一次 [20261215_f0_order_upgrade.sql](sql/20261215_f0_order_upgrade.sql)。脚本在单个事务内升级，订单流水从 smallint 扩为 integer 涉及表重写，部署时预留锁表时间。
 - 存量库完成 F0 后，执行一次 [20261215_version_integer.sql](sql/20261215_version_integer.sql)。已装 F0 的库只执行此版本迁移。脚本将商品、报价、团队、订单与财务的版本及对应快照字段转为 `integer`，保留原值。转换涉及表重写，需预留维护窗口。超过 2,147,483,647 时整个迁移回滚。
 - 存量订单、收款版本从 0 开始。旧记录没有的角色、来源版本、请求标识和完结依据保留为空，不根据最新档案推算，不补造历史事件。
 
-本文按[交付计划 F0](../../../Design/mini-erp-design/docs/decisions/delivery-plan.md)说明目标存储及事务约定。Java 已接入订单和收款的乐观锁，其他 F0 能力以[现有接口](order-api.md)为准。
+本文按[交付计划](../../../Design/mini-erp-design/docs/decisions/delivery-plan.md)说明目标存储及事务约定。F3～F5 部分仅定义表结构及后续接入约定，现有能力以[订单接口](order-api.md)为准。
 
 ## 表及关联
 
@@ -24,11 +25,13 @@
 | `cost_item` | 人工成本项配置及系统采购成本项 | 启用范围内名称唯一；系统采购成本项全表唯一 |
 | `sales_order` | 订单归属、下单时代理与比例快照、客户收货、付款方式、币种、总售价、开票与税金、状态 | 订单号及编号日流水唯一；一张报价最多一张订单；总售价与开票方式共同约束税金 |
 | `sales_order_item` | 商品行：系统 SKU 快照行或手动录入行，成交数量、单价、行优惠及金额 | 每行只能二选一来源；手动行必须有名称，系统行必须有快照；金额不超出行原价 |
-| `order_payment` | 逐笔收款：分类、金额、收款时间、账户快照、录入来源、审核结果、补正来源 | 金额大于 0；待审核只能来自销售；审核字段与状态成对出现；被补正的记录唯一 |
-| `order_payment_attachment` | 当前凭证附件关联 | 同一收款同一有效附件唯一，至少一份由应用校验 |
-| `sales_order_change` | 订单取消、订单及行备注、收款变更的操作角色和前后快照 | 同一对象每个版本只记录一次，按订单和时间倒序回查 |
-| `order_cost` | 已确认成本：人工成本或采购验收通过后归集的采购成本 | 金额大于 0，采购成本必须带采购单，F2 起同一采购全表只记一次 |
-| `order_completion` | 完结结果：售价、不含税 CNY 结算金额、参考汇率来源、采购/其他/总成本、利润 | 每单唯一；成本合计及利润必须与分项一致 |
+| `sales_order_payment` | 逐笔收款：分类、金额、收款时间、账户快照、录入来源、审核结果、补正来源 | 金额大于 0；待审核只能来自销售；审核字段与状态成对出现；被补正的记录唯一 |
+| `sales_order_payment_attachment` | 当前凭证附件关联 | 同一收款同一有效附件唯一，至少一份由应用校验 |
+| `sales_order_change` | 订单取消、订单及行备注、收款变更、入账前修订的操作角色和前后快照 | 同一对象每个版本只记录一次，按订单和时间倒序回查 |
+| `sales_order_cost` | 已确认成本：人工成本或采购验收通过后归集的采购成本 | 金额大于 0，采购成本必须带采购单，F2 起同一采购全表只记一次 |
+| `sales_order_completion` | 完结结算、成本、分配预览及入账后冻结结果 | 每单唯一，同一收入流水只能关联一条完结记录 |
+| `sales_order_completion_attachment` | 完结时选定的结算凭证 | 同一完结记录的有效附件不重复，替换保留历史 |
+| `sales_order_posting_failure` | 每次入账失败的完结版本、身份、时间和原因 | 仅追加，同一版本可失败多次 |
 
 订单侧只保存逻辑 ID，不建物理外键：
 `salesperson_id`、`agent_id` 关联团队档案，`quotation_id`、`quotation_item_id` 关联报价，`snapshot_id` 关联 `product_snapshot`，`payment_account_id`、`cost_item_id` 关联配置，`purchase_order_id` 关联 F2 采购单 `purchase_order`，`attachment_id` 关联 `attachment`。
@@ -44,7 +47,7 @@
 ## 编号、金额与状态
 
 - `SO-<年><MM><DD>-<流水>` 按 `Asia/Taipei` 业务日取号，CNY 用公历年、TWD 用民国年。两币种共用当日正整数流水，至少三位，999 后为 1000。Java 流水类型使用 Integer，按编号日取得事务级咨询锁后取最大流水加一，包含已取消订单。报价 QT 仍为每日 1～999。
-- 整单 `currency` 仅为 `CNY` 或 `TWD`，商品行不重复存币种。单价 `numeric(20,6)`，数量 `numeric(20,6)`，行原价、行成交额、总售价、税金及各类成本均为 `numeric(20,2)`，由应用按十进制四舍五入后写入。
+- 整单 `currency` 仅为 `CNY` 或 `TWD`，商品行不重复存币种。数量、单价及普通金额均使用 `numeric(20,6)`，整数最多 14 位。行原价、行成交额、总售价、税金及各类成本按业务规则保留到分。
 - 订单应收不落库，由应用按 `total_amount + tax_amount` 计算：`invoice_type = NONE` 时税金为 0；`TAX_RATE` 时 `tax_rate` 为百分数，数据库校验 `tax_amount = round(total_amount * tax_rate / 100, 2)`；`TAX_AMOUNT` 时直接保存税额且 `tax_rate` 为空。
 - 订单从 `RECEIVING` 随生效收款达到应收进入 `PENDING_COMPLETION`，零应收创建即待完结。完结后为 `COMPLETED`，未完结取消后为 `CANCELLED`。已收订金从收款明细判断。
 - 订单成交条件创建后只读，不提供普通编辑或删除；状态变化不覆盖成交金额、编号和快照。
@@ -57,13 +60,14 @@
 
 ### 统一变更记录
 
-`sales_order_change` 只追加。每次写入记录所属订单、实际操作账号、时间和当前角色，按 `(target_type, target_id, target_version)` 唯一。Service 在同一事务内核对商品行或收款归属，写入业务数据和变更记录。
+`sales_order_change` 只追加。每次写入记录所属订单、实际操作账号、时间和当前角色，按 `(target_type, target_id, target_version)` 唯一。Service 在同一事务内核对商品行、收款或完结记录的归属，写入业务数据和变更记录。
 
 | 对象 | 目标 ID | 变更后版本 | 允许操作 |
 | --- | --- | --- | --- |
 | `ORDER` | 订单 ID，必须等于 `order_id` | 订单版本 | `UPDATE_REMARK`、`CANCEL` |
 | `ORDER_ITEM` | 商品行 ID | 订单版本 | `UPDATE_REMARK` |
 | `PAYMENT` | 收款 ID | 收款版本 | `CREATE`、`UPDATE`、`APPROVE`、`REJECT`、`VOID` |
+| `COMPLETION` | 完结记录 ID | 完结版本 | `REVISE` |
 
 - 同次保存的订单备注和多条商品行备注共用新订单版本，每个实际变化的对象各写一条。前后快照仅含 `remark` 字段，值为最多 1024 字符的文本或 JSON `null`。清空写入 `{"remark":null}`。
 - 取消订单时追加一条 `CANCEL`，前后快照保留状态和取消信息，另为每笔作废收款追加一条 `VOID`。订单主表继续保存取消事实。
@@ -72,7 +76,7 @@
 ## 收款与审核
 
 - 销售录入为 `PENDING`，审核通过改为 `EFFECTIVE`。财务或管理员直接登记沿用 `FINANCE` 来源并写 `EFFECTIVE`，`reviewed_by` 为空，`reviewed_at` 为生效时间。
-- 待审修改、审核和作废均先锁订单，再核对收款状态及 `order_payment.version`。待审修改只更新金额、账户快照、时间、凭证和备注。审核按 ID、待审状态和期望版本条件更新，零行时重新核对。每次变更递增版本，和凭证关联及历史在同一事务提交。
+- 待审修改、审核和作废均先锁订单，再核对收款状态及 `sales_order_payment.version`。待审修改只更新金额、账户快照、时间、凭证和备注。审核按 ID、待审状态和期望版本条件更新，零行时重新核对。每次变更递增版本，和凭证关联及历史在同一事务提交。
 - `PAYMENT` 首次录入版本为 0，前快照为 SQL `NULL`。收款快照含版本、分类、金额、时间、账户及银行快照、按顺序排列的附件 ID、备注、来源、状态、作废前状态和审核字段。替换凭证时保留旧附件及历史访问依据。旧收款首次修改从原值生成前快照。
 - 每笔收款固定使用订单币种，不另存币种；至少一份成功上传的凭证由应用在提交事务内校验。账户标题、账号、户名、银行及分行同时复制到收款记录，账户配置之后改名或停用不改写历史。
 - 驳回保留原记录并写 `reject_reason`。补正重新提交创建新记录，用 `previous_payment_id` 指向被驳回记录；同一被驳回记录只能补正一次，历史链保留原金额、账户和凭证。
@@ -85,9 +89,51 @@
 ## 成本与完结
 
 - 人工成本只能选择启用的人工成本项，金额固定 CNY；`cost_item_name` 保存录入时名称。F2 在关联有效的采购验收通过时归集一条 `PURCHASE` 成本，`purchase_order_id` 非空且全表唯一。归集及完结检查见[采购存储约定](purchase-storage.md#验收核票与订单检查)。
-- 完结时写入唯一 `order_completion`：`order_amount` 为当时总售价，`settlement_amount` 为不含税 CNY 结算金额，`reference_rate_source` 区分手填、推导和不适用。`purchase_cost_amount`、`other_cost_amount`、`total_cost_amount`、`profit_amount` 为确认时快照，数据库校验合计与 `利润 = 结算金额 - 总成本`。
-- 完结成功后订单改为 `COMPLETED`，各入口禁止新增采购关联、成本及收款，也禁止采购回写或待审核款通过。完结失败保留原状态和输入。
-- 完结预览和提交都要在订单锁内确认收齐且没有待审收款。沿用 `selectFinanceVersion`，摘要需纳入收款版本及成本变化，提交时重算并比较，通过后写入 `order_completion.preview_version`。采购前置条件随 F2、F3 接入。
+- 预览和提交先锁订单，复算原币有效收款是否达到应收、是否仍有待审款，再由 `PurchaseCompletionGate` 按 ID 顺序锁定并核对全部有效关联采购。无关联或仅有已取消采购时跳过采购门槛。提交时重算 `selectFinanceVersion` 并与预览比对，收款、成本、采购或实付依据变化须重新确认。
+- 同一事务保存唯一 `sales_order_completion`、结算凭证并将订单置为 `COMPLETED`。原币总售价和参考汇率只供核对。实际 CNY 结算减采购及其他已确认成本得到 `profit_amount`，不再扣采购付款或税金。完结后关闭普通收款、成本及关联采购写入入口。
+
+## F3 结算修订与入账
+
+按[完结入账](../../../Design/mini-erp-design/docs/requirements/finance-management/order-posting.md)和[提成计算](../../../Design/mini-erp-design/docs/requirements/finance-management/commissions.md)约定，订单保持 `COMPLETED`。入账进度由完结记录的两个字段判断。
+
+| `auto_post_at` | `fund_transaction_id` | 读取与处理 |
+| --- | --- | --- |
+| 空 | 空 | 旧完结记录，保留历史，不参与 F3 入账或月结 |
+| 有值 | 空 | 待入账，仅展示预览，可修订或重试，不计入人员应付 |
+| 有值 | 有值 | 已入账，冻结当前版本。通过收入流水读取入账时间、操作人及角色，`SYSTEM` 表示自动入账 |
+
+### 完结与修订
+
+- `gmt_create` 是原完结时间，按 `Asia/Taipei` 加 10 个自然日写入 `auto_post_at`。完结时校验公司账户启用、已启账、允许收款，实际结算时间 `settled_at` 晚于启账截止点且不晚于当前时间。保存账户 ID、资料版本、结算依据及已核验的凭证，此时不创建资金记录。
+- `preview_version` 是来源摘要，`version` 是完结行的整数乐观锁。修订须在订单和完结记录锁内核对待入账状态、期望版本和来源，只允许改结算资料及人工成本。采购成本只能沿采购来源留痕更正，现有 F2 对已完结订单的更正限制仍有效。不得直接改采购成本或用人工成本抵补。
+- 同事务更新成本明细、凭证、摘要和预览，递增版本并追加一条 `COMPLETION / REVISE`。前后快照保留结算、账户版本、凭证 ID 顺序、来源成本明细、计算结果及版本，后快照另存修订原因。原完结人、时间及计划不变。历史查询按对象授权，完整结算资料和凭证不能随普通备注历史返回。
+
+### 独立入账
+
+1. 手动和到期任务共用一条事务路径。锁订单、按 F2 顺序核对采购，沿用 F1 的来源锁和完结行锁。先鉴权并回查已成功结果，再对待入账记录核对最新版本、来源和账户。自动任务按 `auto_post_at <= 当前时间` 选取待入账记录，在锁内重读，不能使用扫描时的旧金额。入账前校验摘要，收入流水本身也会改变 `selectFinanceVersion`。
+2. 复用[公司资金记账事务](company-funds-storage.md#记账事务)，以 `ORDER_SETTLEMENT + sales_order_completion.id` 唯一入账，另按订单 ID 防重。流水往来对象扩至 256 字符以匹配订单客户名。零结算也写金额为 0 的流水。新上传凭证仍校验上传人，自动任务或其他财务入账时只能从锁定的完结记录复制已核验的有效附件关联，不能直接接受任意附件 ID。
+3. 同事务核对原流水的来源、订单、账户、发生时间、金额和 `POSTED` 状态，回填 `fund_transaction_id`，递增并冻结完结版本。更新条件包含待入账状态及期望版本，影响行数必须为 1。流水、余额序列、凭证和计提共同提交。后续退款、更正及问题损失均不覆盖原结果。
+4. 失败时整体回滚。并发冲突先回查是否已成功，实际失败才在独立事务追加 `sales_order_posting_failure`。以创建时间记录失败时点，保留当次版本及可展示的原因。失败不消耗版本或重置计划，重试成功后保留失败轨迹。
+
+### 计提与月结读取
+
+沿 `order_id` 读取 `sales_order` 冻结的人员和三个百分比，禁止回查当前团队配置替换。无代理时 A1、A2 及代理金额为 0，代理明细只取有冻结代理的订单。零或负利润时 S、A1、A2 均为 0。数据库按六位中间值校验两位销售净额、代理合计和最终利润。代理两项合计及人员分别舍入后的利润差额可能多一位整数，`agent_amount` 和 `final_profit_amount` 使用 `numeric(21,6)`。正利润下 A2 的基数和超额处理待[财务 D4](../../../Design/mini-erp-design/docs/requirements/finance-management/finance-management-plan.md#11-已确认决策与待定事项)确认，不写入约束。
+
+按台北时间将完结月转成月初至下月初的左闭右开区间，筛选 `auto_post_at IS NOT NULL` 和 `gmt_create`。先检查仍未入账的记录，再按销售员和代理分别汇总已入账的逐单两位金额。次月发放月可反推完结月，跨年同理。F4 可分别引用完结 ID，工资、佣金发放单和支付状态留给 F4 维护。
+
+## F4 人员发放
+
+- 按[月度发放](../../../Design/mini-erp-design/docs/requirements/finance-management/monthly-payouts.md)以发放月首日保存 `payout_month`，正常计划日为当月 15 日。先确认上月 F3 完结单均已入账，再按订单冻结身份归集。`sales_payroll_item` 和 `agent_payout_item` 分别引用 `sales_order_completion.id`，金额取逐单两位最终应得。代理 A1、A2 沿来源回查，无代理的订单不生成代理明细。
+- 按人事务内锁定档案、复核月份和来源归属，校验明细合计后写主从表和 `personnel_payout_change`。基本工资空值阻断该员工，显式 0 有效，无提成也可生成工资。已生成单保留档案版本及金额。失败回滚后另记发放月、人员、任务或账号、原因，手动补缺仅重试缺失单。正向补发另联原单，漏计的完结来源仍受首次归集唯一索引保护，差额须锁原明细核实累计已发及本次增量。
+- 发放单保存复核所用的收款快照，与登录账号分离。收款资料的长期维护位置待确认。应发为 0 时显示无需发放，不创建付款单。正金额复核通过后，`payment_order.source_id` 按 `PAYROLL`、`COMMISSION` 分别指向 `sales_payroll.id`、`agent_payout.id`。
+- 实付锁发放单及付款单，复核快照、全额及待核对结果。沿用 F1 同类型资金流水，`source_id` 为执行 ID，`source_detail_id` 为付款单 ID。整单实付成功、版本递增和唯一 `PAID` 记录同事务提交。工资回执按基本工资、逐单提成拆分展示，不再调整订单利润。本人查询按业务身份过滤，代理无权读取销售工资。
+
+## F5 问题订单与赔付
+
+- [问题单](../../../Design/mini-erp-design/docs/requirements/sales-management/problem-order-management-plan.md)按原订单授权，允许同一订单登记多项问题。首次确认后锁定原订单。按订单、问题单、财务版本顺序加锁，核对期望版本及归属。修改已确认数据时保留当前 `CONFIRMED` 版本和一份 `DRAFT`，重新确认时在同一事务内将原版置为 `SUPERSEDED`，新版本生效。每次变更递增问题单版本，追加 `sales_order_problem_change`，记录前后值、原因、差额、附件 ID 及涉及的付款单。
+- 正金额按组成写 `sales_order_problem_loss_item`。确认时校验明细合计等于 `loss_amount`，无已计损来源的明细合计等于 `new_loss_amount`。已计入结算、成本、采购或其他问题的费用按实际来源核对并只作引用。经营结果仅从原入账最终利润减去未作废问题单当前有效版本的新增损失，未入账时暂不计算。
+- [赔付](../../../Design/mini-erp-design/docs/requirements/finance-management/problem-compensation.md)沿用 `payment_order`，`COMPENSATION` 直接关联问题单 ID。两入口锁同一问题单及关联付款单，安排额度时计入已占用未执行部分，实付或线下补记时同时核对问题单和付款单剩余额度。付款、回单、待核对、更正和退款复用 F1 流水及附件。待核对时禁止重付，变更不得覆盖原实付或降低到有效已付以下。
+- 拟扣成须锁原订单，核对冻结销售员及其他问题单已占用额度。正金额只表示待处理，不改工资、计提或现金。关闭前检查处理说明、有效确认、赔付结清、无待核对交易、无待确认变更和无待处理扣成。作废须无实付且无待核对交易，同事务退出计损并释放未执行付款额度。
 
 ## 权限、事务与读取边界
 

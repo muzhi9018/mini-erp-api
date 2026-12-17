@@ -1,6 +1,6 @@
 package com.muzhi.minierp.vo.sales;
 
-import com.muzhi.minierp.vo.finance.OrderPaymentVO;
+import com.muzhi.minierp.vo.finance.SalesOrderPaymentVO;
 
 import java.time.OffsetDateTime;
 
@@ -28,7 +28,7 @@ public record SalesOrderChangeVO(
         String afterRemark,
         String statusBeforeCancel,
         String cancelReason,
-        OrderPaymentVO beforePayment,
-        OrderPaymentVO afterPayment
+        SalesOrderPaymentVO beforePayment,
+        SalesOrderPaymentVO afterPayment
 ) {
 }

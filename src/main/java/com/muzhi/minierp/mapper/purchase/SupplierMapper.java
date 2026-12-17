@@ -2,6 +2,7 @@ package com.muzhi.minierp.mapper.purchase;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.muzhi.minierp.entity.purchase.Supplier;
+import org.apache.ibatis.annotations.Param;
 
 /**
  * <p>
@@ -13,4 +14,8 @@ import com.muzhi.minierp.entity.purchase.Supplier;
  */
 public interface SupplierMapper extends BaseMapper<Supplier> {
 
+    /**
+     * 在写事务内锁定供应商档案。
+     */
+    Supplier selectForUpdate(@Param("id") Long id);
 }
