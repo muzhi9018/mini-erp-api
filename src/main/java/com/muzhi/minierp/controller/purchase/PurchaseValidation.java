@@ -440,12 +440,15 @@ public final class PurchaseValidation {
         boolean future = form.getOccurredAt().isAfter(OffsetDateTime.now());
         Assert.isTrue(future, "finance.fund.occurred-at-future", "实际发生时间不能晚于当前时间");
         PurchaseValidation.text(form.getRemark(), 1024);
+        if (form.getSourceVersion() != null) {
+            PurchaseValidation.version(form.getSourceVersion());
+        }
         if (unknownMode) {
             PurchaseValidation.required(form.getReason(), 1024, "finance.fund.reason-required",
                     "请填写结果待核对原因");
-            PurchaseValidation.attachmentIds(form.getAttachmentIds(), false);
+            PurchaseValidation.paymentAttachmentIds(form.getAttachmentIds(), false);
         } else {
-            PurchaseValidation.attachmentIds(form.getAttachmentIds(), true);
+            PurchaseValidation.paymentAttachmentIds(form.getAttachmentIds(), true);
         }
     }
 
@@ -455,11 +458,14 @@ public final class PurchaseValidation {
         PurchaseValidation.version(form.getVersion());
         PurchaseValidation.id(form.getTransactionId());
         PurchaseValidation.version(form.getTransactionVersion());
+        if (form.getSourceVersion() != null) {
+            PurchaseValidation.version(form.getSourceVersion());
+        }
         if (failed) {
             PurchaseValidation.required(form.getReason(), 1024, "finance.fund.reason-required",
                     "请填写确认未扣款原因");
         } else {
-            PurchaseValidation.attachmentIds(form.getAttachmentIds(), false);
+            PurchaseValidation.paymentAttachmentIds(form.getAttachmentIds(), false);
         }
     }
 
@@ -542,6 +548,20 @@ public final class PurchaseValidation {
                     "核对抬头或附件不符时请填写差异原因");
         } else {
             PurchaseValidation.text(form.getDifferenceReason(), 1024);
+        }
+    }
+
+    private static void paymentAttachmentIds(List<Long> ids, boolean required) {
+        if (required) {
+            Assert.isEmpty(ids, "finance.fund.attachments-required", "请至少提交一份凭证");
+        }
+        if (ids == null) {
+            return;
+        }
+        Set<Long> seen = new HashSet<>();
+        for (Long id : ids) {
+            boolean invalid = id == null || id <= 0 || !seen.add(id);
+            Assert.isTrue(invalid, "finance.fund.attachment-invalid", "凭证附件无效或重复");
         }
     }
 

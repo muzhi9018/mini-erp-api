@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.muzhi.minierp.model.JsonResult;
 import com.muzhi.minierp.service.finance.ISalesOrderPaymentService;
 import com.muzhi.minierp.util.Assert;
+import com.muzhi.minierp.vo.finance.SalesOrderPaymentRefundVO;
 import com.muzhi.minierp.vo.finance.SalesOrderPaymentVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -13,6 +14,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * <p>
@@ -113,6 +116,36 @@ public class SalesOrderPaymentController {
         FinanceValidation.payment(form);
         FinanceValidation.review(form);
         SalesOrderPaymentVO result = salesOrderPaymentService.updatePending(form);
+        return JsonResult.success(result);
+    }
+
+    /**
+     * 为已生效客户原币收款登记服务商侧真实退款核对记录（不产生公司 CNY 资金流水）。
+     */
+    @PostMapping("/provider-refund")
+    @PreAuthorize("hasAuthority('finance-manager:sales-order-payment:review')")
+    public JsonResult<SalesOrderPaymentRefundVO> recordProviderRefund(@RequestBody SalesOrderPaymentRefundVO form) {
+        FinanceValidation.providerRefund(form);
+        SalesOrderPaymentRefundVO result = salesOrderPaymentService.recordProviderRefund(form);
+        return JsonResult.success(result);
+    }
+
+    /**
+     * 查询某笔客户收款或某张订单的服务商侧原币真实退款核对记录。
+     */
+    @GetMapping("/provider-refund/list")
+    @PreAuthorize("hasAnyAuthority('sales-manager:sales-order:query', 'sales-manager:sales-order:query-all', 'finance-manager:sales-order-payment:query')")
+    public JsonResult<List<SalesOrderPaymentRefundVO>> listProviderRefunds(
+            @RequestParam(required = false) Long orderId,
+            @RequestParam(required = false) Long paymentId) {
+        Assert.isTrue(orderId == null && paymentId == null, "order.id-invalid", "请指定订单或收款记录 ID");
+        if (orderId != null) {
+            FinanceValidation.id(orderId);
+        }
+        if (paymentId != null) {
+            FinanceValidation.id(paymentId);
+        }
+        List<SalesOrderPaymentRefundVO> result = salesOrderPaymentService.listProviderRefunds(orderId, paymentId);
         return JsonResult.success(result);
     }
 }

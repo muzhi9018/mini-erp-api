@@ -76,4 +76,14 @@ public class FundTransactionSourceVO implements Serializable {
      * 退款、冲正及重记关联的原资金记录 ID
      */
     private Long originalTransactionId;
+
+    /**
+     * 关联问题订单 ID（仅问题订单赔付流水返回）
+     */
+    private Long problemId;
+
+    /**
+     * 关联问题订单号（仅问题订单赔付流水返回）
+     */
+    private String problemNumber;
 }

@@ -154,4 +154,24 @@ public class SalesOrderVO extends SalesOrder {
      * 当前账号当前角色是否允许失败后重试
      */
     private Boolean canRetryPosting;
+
+    /**
+     * 关联未作废问题单数量
+     */
+    private Integer problemCount;
+
+    /**
+     * 关联未作废问题单当前有效新增人民币损失合计 CNY
+     */
+    private BigDecimal effectiveProblemNewLossAmount;
+
+    /**
+     * 问题处理后经营结果（原已入账公司最终利润减累计有效新增人民币损失；未入账为空）
+     */
+    private BigDecimal adjustedOperatingResult;
+
+    /**
+     * 关联问题单只读列表（仅详情返回）
+     */
+    private List<SalesOrderProblemSummaryVO> problems;
 }

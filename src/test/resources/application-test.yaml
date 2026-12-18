@@ -9,6 +9,11 @@ spring:
       host: 127.0.0.1
       port: 6379
 
+sales:
+  payroll:
+    generation:
+      enabled: false
+
 order:
   posting:
     enabled: false

@@ -8,14 +8,19 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.muzhi.minierp.entity.finance.CompanyAccount;
 import com.muzhi.minierp.entity.finance.CompanyAccountChange;
 import com.muzhi.minierp.entity.finance.FundTransaction;
+import com.muzhi.minierp.entity.finance.PaymentOrder;
 import com.muzhi.minierp.entity.sales.SalesOrder;
+import com.muzhi.minierp.entity.sales.SalesOrderProblem;
 import com.muzhi.minierp.entity.system.SysUser;
 import com.muzhi.minierp.enums.FinanceEnum;
 import com.muzhi.minierp.enums.HttpStatus;
+import com.muzhi.minierp.enums.PaymentEnum;
 import com.muzhi.minierp.mapper.finance.CompanyAccountChangeMapper;
 import com.muzhi.minierp.mapper.finance.CompanyAccountMapper;
 import com.muzhi.minierp.mapper.finance.FundTransactionMapper;
+import com.muzhi.minierp.mapper.finance.PaymentOrderMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
+import com.muzhi.minierp.mapper.sales.SalesOrderProblemMapper;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
 import com.muzhi.minierp.model.finance.CompanyAccountSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
@@ -74,6 +79,10 @@ public class FundTransactionServiceImpl extends ServiceImpl<FundTransactionMappe
     private final CompanyAccountChangeMapper companyAccountChangeMapper;
 
     private final SalesOrderMapper salesOrderMapper;
+
+    private final PaymentOrderMapper paymentOrderMapper;
+
+    private final SalesOrderProblemMapper salesOrderProblemMapper;
 
     private final SysUserMapper sysUserMapper;
 
@@ -159,6 +168,16 @@ public class FundTransactionServiceImpl extends ServiceImpl<FundTransactionMappe
             view.setCustomerName(order.getCustomerName());
             view.setOrderStatus(order.getStatus());
             view.setOrderCurrency(order.getCurrency());
+        }
+        if (transaction.getSourceDetailId() != null) {
+            PaymentOrder payment = paymentOrderMapper.selectById(transaction.getSourceDetailId());
+            if (payment != null && PaymentEnum.SourceType.COMPENSATION.getCode().equals(payment.getSourceType())) {
+                SalesOrderProblem problem = salesOrderProblemMapper.selectById(payment.getSourceId());
+                if (problem != null) {
+                    view.setProblemId(problem.getId());
+                    view.setProblemNumber(problem.getProblemNumber());
+                }
+            }
         }
         return view;
     }

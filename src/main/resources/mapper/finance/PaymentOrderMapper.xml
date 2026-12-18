@@ -17,6 +17,16 @@
         FOR UPDATE
     </select>
 
+    <select id="selectBySourceForUpdate" resultType="com.muzhi.minierp.entity.finance.PaymentOrder" useCache="false" flushCache="true">
+        SELECT *
+        FROM payment_order
+        WHERE source_type = #{sourceType}
+          AND source_id = #{sourceId}
+          AND is_deleted = false
+        ORDER BY id ASC
+        FOR UPDATE
+    </select>
+
     <select id="selectActiveSupplierPaymentsForUpdate" resultType="com.muzhi.minierp.entity.finance.PaymentOrder" useCache="false" flushCache="true">
         SELECT *
         FROM payment_order
@@ -36,7 +46,8 @@
                    t.amount
             FROM payment_order p
             JOIN fund_transaction t
-              ON t.transaction_type = 'PAYMENT'
+              ON t.transaction_type = CASE WHEN p.source_type IN ('PAYROLL', 'COMMISSION')
+                     THEN p.source_type ELSE 'PAYMENT' END
              AND t.source_detail_id = p.id
              AND t.source_number = p.payment_number
              AND t.is_deleted = false
@@ -56,6 +67,7 @@
         SELECT payment_id,
                COALESCE(-SUM(CASE WHEN status = 'POSTED' THEN amount ELSE 0 END), 0) AS net_paid_amount,
                COUNT(*) FILTER (WHERE status = 'UNKNOWN') AS unknown_count,
+               COALESCE(-SUM(CASE WHEN status = 'UNKNOWN' THEN amount ELSE 0 END), 0) AS unknown_amount,
                COUNT(*) FILTER (WHERE status = 'POSTED') AS posted_count
         FROM chain
         GROUP BY payment_id
@@ -66,7 +78,8 @@
             SELECT t.*
             FROM payment_order p
             JOIN fund_transaction t
-              ON t.transaction_type = 'PAYMENT'
+              ON t.transaction_type = CASE WHEN p.source_type IN ('PAYROLL', 'COMMISSION')
+                     THEN p.source_type ELSE 'PAYMENT' END
              AND t.source_detail_id = p.id
              AND t.source_number = p.payment_number
              AND t.is_deleted = false
@@ -98,6 +111,27 @@
                    rb.source_revision_id AS reimbursement_source_revision_id,
                    rb.employee_id AS reimbursement_employee_id,
                    rb.amount AS reimbursement_amount,
+                   sp.id AS personnel_payroll_id,
+                   sp.payroll_number AS personnel_payroll_number,
+                   sp.base_salary AS personnel_base_salary,
+                   sp.commission_amount AS personnel_commission_amount,
+                   ap.id AS personnel_payout_id,
+                   ap.payout_number AS personnel_agent_payout_number,
+                   COALESCE(sp.id, ap.id) AS personnel_id,
+                   COALESCE(sp.payroll_number, ap.payout_number) AS personnel_document_number,
+                   COALESCE(sp.status, ap.status) AS personnel_status,
+                   COALESCE(sp.amount, ap.amount) AS personnel_amount,
+                   COALESCE(sp.salesperson_id, ap.agent_id) AS personnel_payee_id,
+                   COALESCE(sp.salesperson_name, ap.agent_name) AS personnel_payee_name,
+                   COALESCE(sp.account_name, ap.account_name) AS personnel_account_name,
+                   COALESCE(sp.bank_name, ap.bank_name) AS personnel_bank_name,
+                   COALESCE(sp.account_no, ap.account_no) AS personnel_account_no,
+                   COALESCE(sp.version, ap.version) AS personnel_source_version,
+                   EXISTS (
+                       SELECT 1 FROM personnel_payout_change pc
+                       WHERE pc.payout_type = p.source_type AND pc.payout_id = p.source_id
+                         AND pc.action = 'PAID' AND pc.failure_reason IS NULL AND pc.is_deleted = false
+                   ) AS personnel_paid_flag,
                    pr.id AS approved_revision_id,
                    pr.total_amount AS approved_total_amount,
                    pr.advance_amount AS approved_advance_amount,
@@ -105,10 +139,19 @@
                    pr.payment_term AS approved_payment_term,
                    pr.invoice_required AS approved_invoice_required,
                    pr.employee_id AS approved_employee_id,
-                   pr.supplier_id AS approved_supplier_id,
-                   rc.status AS receipt_status,
-                   iv.status AS invoice_status,
-                   (
+                    pr.supplier_id AS approved_supplier_id,
+                    rc.status AS receipt_status,
+                    iv.status AS invoice_status,
+                    prb.id AS problem_id,
+                    prb.problem_number AS problem_number,
+                    prb.status AS problem_status,
+                    prb.version AS problem_version,
+                    prb.order_id AS problem_order_id,
+                    prb_so.order_number AS problem_order_number,
+                    prb_conf.id AS problem_confirmed_revision_id,
+                    COALESCE(prb_conf.compensation_amount, 0) AS problem_confirmed_compensation_amount,
+                    prb_draft.id AS problem_draft_revision_id,
+                    (
                        SELECT o.id
                        FROM purchase_order_revision o
                        WHERE o.purchase_order_id = p.purchase_order_id
@@ -129,6 +172,18 @@
               ON rc.revision_id = pr.id AND rc.is_deleted = false
             LEFT JOIN purchase_order_invoice iv
               ON iv.revision_id = pr.id AND iv.is_deleted = false
+            LEFT JOIN sales_payroll sp
+              ON sp.id = p.source_id AND p.source_type = 'PAYROLL' AND sp.is_deleted = false
+            LEFT JOIN agent_payout ap
+              ON ap.id = p.source_id AND p.source_type = 'COMMISSION' AND ap.is_deleted = false
+            LEFT JOIN sales_order_problem prb
+              ON prb.id = p.source_id AND p.source_type = 'COMPENSATION' AND prb.is_deleted = false
+            LEFT JOIN sales_order prb_so
+              ON prb_so.id = prb.order_id AND prb_so.is_deleted = false
+            LEFT JOIN sales_order_problem_revision prb_conf
+              ON prb_conf.problem_id = prb.id AND prb_conf.status = 'CONFIRMED' AND prb_conf.is_deleted = false
+            LEFT JOIN sales_order_problem_revision prb_draft
+              ON prb_draft.problem_id = prb.id AND prb_draft.status = 'DRAFT' AND prb_draft.is_deleted = false
             WHERE p.is_deleted = false
             <if test="query != null">
                 <if test="query.tab != null and query.tab == 'EMPLOYEE'">
@@ -136,6 +191,15 @@
                 </if>
                 <if test="query.tab != null and query.tab == 'SUPPLIER'">
                     AND p.source_type = 'PURCHASE'
+                </if>
+                <if test="query.tab != null and query.tab == 'COMPENSATION'">
+                    AND p.source_type = 'COMPENSATION'
+                </if>
+                <if test="query.tab != null and query.tab == 'PAYROLL'">
+                    AND p.source_type = 'PAYROLL'
+                </if>
+                <if test="query.tab != null and query.tab == 'COMMISSION'">
+                    AND p.source_type = 'COMMISSION'
                 </if>
                 <if test="query.sourceType != null and query.sourceType != ''">
                     AND p.source_type = #{query.sourceType}
@@ -181,12 +245,19 @@
                     AND p.source_type = 'REIMBURSEMENT' AND p.payee_id = #{currentUserId}
                 </otherwise>
             </choose>
+            <if test="!hasPaymentQuery or !finance">
+                AND p.source_type NOT IN ('PAYROLL', 'COMMISSION', 'COMPENSATION')
+            </if>
             <if test="keyword != null and keyword != ''">
                 AND (
                     STRPOS(LOWER(COALESCE(p.payment_number, '')), LOWER(#{keyword})) &gt; 0
                     OR STRPOS(LOWER(COALESCE(po.purchase_number, '')), LOWER(#{keyword})) &gt; 0
                     OR STRPOS(LOWER(COALESCE('AP-' || po.purchase_number, '')), LOWER(#{keyword})) &gt; 0
                     OR STRPOS(LOWER(COALESCE(rb.reimbursement_number, '')), LOWER(#{keyword})) &gt; 0
+                    OR STRPOS(LOWER(COALESCE(sp.payroll_number, '')), LOWER(#{keyword})) &gt; 0
+                    OR STRPOS(LOWER(COALESCE(ap.payout_number, '')), LOWER(#{keyword})) &gt; 0
+                    OR STRPOS(LOWER(COALESCE(prb.problem_number, '')), LOWER(#{keyword})) &gt; 0
+                    OR STRPOS(LOWER(COALESCE(prb_so.order_number, '')), LOWER(#{keyword})) &gt; 0
                     OR STRPOS(LOWER(COALESCE(p.payee_name, '')), LOWER(#{keyword})) &gt; 0
                 )
             </if>
@@ -201,7 +272,8 @@
                    t.amount
             FROM base p
             JOIN fund_transaction t
-              ON t.transaction_type = 'PAYMENT'
+              ON t.transaction_type = CASE WHEN p.source_type IN ('PAYROLL', 'COMMISSION')
+                     THEN p.source_type ELSE 'PAYMENT' END
              AND t.source_detail_id = p.id
              AND t.source_number = p.payment_number
              AND t.is_deleted = false
@@ -222,6 +294,36 @@
             FROM chain
             GROUP BY payment_id
         ),
+        comp_all_chain AS (
+            SELECT t.id,
+                   p.source_id AS problem_id,
+                   t.status,
+                   t.amount
+            FROM payment_order p
+            JOIN fund_transaction t
+              ON t.transaction_type = 'PAYMENT'
+             AND t.source_detail_id = p.id
+             AND t.source_number = p.payment_number
+             AND t.is_deleted = false
+            WHERE p.is_deleted = false
+              AND p.source_type = 'COMPENSATION'
+              AND p.source_id IN (SELECT DISTINCT problem_id FROM base WHERE problem_id IS NOT NULL)
+            UNION ALL
+            SELECT child.id,
+                   root.problem_id,
+                   child.status,
+                   child.amount
+            FROM fund_transaction child
+            JOIN comp_all_chain root ON child.original_transaction_id = root.id
+            WHERE child.is_deleted = false
+        ),
+        comp_problem_net AS (
+            SELECT problem_id,
+                   COALESCE(-SUM(CASE WHEN status = 'POSTED' THEN amount ELSE 0 END), 0) AS problem_net_paid,
+                   COUNT(*) FILTER (WHERE status = 'UNKNOWN') AS problem_unknown_count
+            FROM comp_all_chain
+            GROUP BY problem_id
+        ),
         pay AS (
             SELECT base.*,
                    COALESCE(net.net_paid_amount, 0) AS net_paid_amount_value,
@@ -230,6 +332,15 @@
                    CASE
                        WHEN base.status = 'VOIDED' THEN 'VOIDED'
                        WHEN COALESCE(net.unknown_count, 0) &gt; 0 THEN 'UNKNOWN'
+                       WHEN base.source_type IN ('PAYROLL', 'COMMISSION')
+                            AND (COALESCE(base.personnel_paid_flag, false)
+                                 OR COALESCE(net.net_paid_amount, 0) &gt;= base.amount) THEN 'PAID'
+                       WHEN base.source_type IN ('PAYROLL', 'COMMISSION') THEN 'PENDING'
+                       WHEN base.source_type = 'COMPENSATION'
+                            AND COALESCE(net.net_paid_amount, 0) &lt; base.amount
+                            AND (base.problem_draft_revision_id IS NOT NULL
+                                 OR base.problem_confirmed_revision_id IS NULL
+                                 OR base.problem_status IN ('DRAFT', 'VOIDED')) THEN 'PAUSED'
                        WHEN base.source_type IN ('PURCHASE', 'REIMBURSEMENT')
                             AND base.approved_revision_id IS NOT NULL
                             AND base.pending_revision_id IS NOT NULL THEN 'PAUSED'
@@ -312,9 +423,49 @@
                                )
                            )
                        )
+                       OR (
+                           base.status = 'ACTIVE'
+                           AND base.source_type IN ('PAYROLL', 'COMMISSION')
+                           AND base.personnel_id IS NOT NULL
+                           AND base.personnel_status = 'APPROVED'
+                           AND base.purchase_order_id IS NULL AND base.revision_id IS NULL
+                           AND base.payment_stage IS NULL
+                           AND base.amount = base.personnel_amount AND base.amount &gt; 0
+                           AND base.payee_id = base.personnel_payee_id
+                           AND base.account_name = base.personnel_account_name
+                           AND base.bank_name = base.personnel_bank_name
+                           AND base.account_no = base.personnel_account_no
+                           AND BTRIM(COALESCE(base.account_name, '')) &lt;&gt; ''
+                           AND BTRIM(COALESCE(base.bank_name, '')) &lt;&gt; ''
+                           AND BTRIM(COALESCE(base.account_no, '')) &lt;&gt; ''
+                           AND COALESCE(net.unknown_count, 0) = 0
+                           AND COALESCE(base.personnel_paid_flag, false) = false
+                           AND COALESCE(net.net_paid_amount, 0) &lt; base.amount
+                       )
+                       OR (
+                           base.status = 'ACTIVE'
+                           AND base.source_type = 'COMPENSATION'
+                           AND base.problem_id IS NOT NULL
+                           AND base.problem_status = 'PROCESSING'
+                           AND base.problem_confirmed_revision_id IS NOT NULL
+                           AND base.problem_confirmed_compensation_amount &gt; 0
+                           AND base.problem_draft_revision_id IS NULL
+                           AND base.purchase_order_id IS NULL
+                           AND base.revision_id IS NULL
+                           AND base.payment_stage IS NULL
+                           AND BTRIM(COALESCE(base.payee_name, '')) &lt;&gt; ''
+                           AND BTRIM(COALESCE(base.account_name, '')) &lt;&gt; ''
+                           AND BTRIM(COALESCE(base.bank_name, '')) &lt;&gt; ''
+                           AND BTRIM(COALESCE(base.account_no, '')) &lt;&gt; ''
+                           AND COALESCE(net.unknown_count, 0) = 0
+                           AND COALESCE(cpn.problem_unknown_count, 0) = 0
+                           AND COALESCE(net.net_paid_amount, 0) &lt; base.amount
+                           AND COALESCE(cpn.problem_net_paid, 0) &lt; base.problem_confirmed_compensation_amount
+                       )
                    ) THEN true ELSE false END AS executable_value
             FROM base
             LEFT JOIN net ON net.payment_id = base.id
+            LEFT JOIN comp_problem_net cpn ON cpn.problem_id = base.problem_id
         )
     </sql>
 
@@ -342,6 +493,9 @@
                COUNT(*) FILTER (WHERE pay.executable_value) AS executable_count,
                COUNT(*) FILTER (WHERE pay.executable_value AND pay.source_type = 'REIMBURSEMENT') AS employee_executable_count,
                COUNT(*) FILTER (WHERE pay.executable_value AND pay.source_type = 'PURCHASE') AS supplier_executable_count,
+               COUNT(*) FILTER (WHERE pay.executable_value AND pay.source_type = 'COMPENSATION') AS compensation_executable_count,
+               COUNT(*) FILTER (WHERE pay.executable_value AND pay.source_type = 'PAYROLL') AS payroll_executable_count,
+               COUNT(*) FILTER (WHERE pay.executable_value AND pay.source_type = 'COMMISSION') AS commission_executable_count,
                COALESCE(SUM(CASE WHEN pay.status = 'ACTIVE' THEN pay.amount ELSE 0 END), 0) AS locked_amount,
                COALESCE(SUM(COALESCE(pay.net_paid_amount_value, 0)), 0) AS net_paid_amount,
                COALESCE(SUM(CASE WHEN pay.status = 'ACTIVE'
@@ -363,7 +517,8 @@
                    t.amount
             FROM payment_order p
             JOIN fund_transaction t
-              ON t.transaction_type = 'PAYMENT'
+              ON t.transaction_type = CASE WHEN p.source_type IN ('PAYROLL', 'COMMISSION')
+                     THEN p.source_type ELSE 'PAYMENT' END
              AND t.source_detail_id = p.id
              AND t.source_number = p.payment_number
              AND t.is_deleted = false

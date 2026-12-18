@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -168,6 +169,7 @@ public class SalesOrderProblemRevision implements Serializable {
     /**
      * 乐观锁版本
      */
+    @Version
     @TableField("version")
     private Integer version;
 }

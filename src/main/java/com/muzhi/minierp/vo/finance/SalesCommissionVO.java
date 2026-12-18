@@ -185,6 +185,26 @@ public class SalesCommissionVO implements Serializable {
     private String commissionStatus;
 
     /**
+     * 月度发放关联状态：PENDING=待纳入工资，INCLUDED=已纳入待发放，PAID=已发放。
+     */
+    private String payoutStatus;
+
+    /**
+     * 已纳入的销售工资发放单 ID（原单或补发单）。
+     */
+    private Long payrollId;
+
+    /**
+     * 已纳入的销售工资发放单号。
+     */
+    private String payrollNumber;
+
+    /**
+     * 已成功发放的销售提成部分金额，不含基本工资，逐笔来源累加。
+     */
+    private BigDecimal paidAmount;
+
+    /**
      * 计算依据成本明细，仅明细查询返回
      */
     private List<SalesOrderCostVO> costs;

@@ -2,4 +2,147 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.finance.AgentPayoutMapper">
 
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.finance.AgentPayout" useCache="false" flushCache="true">
+        SELECT * FROM agent_payout WHERE id = #{id} AND is_deleted = false FOR UPDATE
+    </select>
+
+    <select id="selectNormalForUpdate" resultType="com.muzhi.minierp.entity.finance.AgentPayout" useCache="false" flushCache="true">
+        SELECT * FROM agent_payout
+        WHERE agent_id = #{agentId} AND payout_month = #{payoutMonth}
+          AND original_payout_id IS NULL AND is_deleted = false
+        FOR UPDATE
+    </select>
+
+    <select id="selectNormal" resultType="com.muzhi.minierp.entity.finance.AgentPayout" useCache="false">
+        SELECT * FROM agent_payout
+        WHERE agent_id = #{agentId} AND payout_month = #{payoutMonth}
+          AND original_payout_id IS NULL AND is_deleted = false
+    </select>
+
+    <select id="lockAgentMonth" resultType="int" useCache="false" flushCache="true">
+        SELECT 1 FROM pg_advisory_xact_lock(hashtext('agent_payout_month'),
+            hashtext(CONCAT(#{agentId}, ':', #{payoutMonth})))
+    </select>
+
+    <select id="lockRequest" resultType="int" useCache="false" flushCache="true">
+        SELECT 1 FROM pg_advisory_xact_lock(hashtext(CONCAT('personnel_req:', #{userId})),
+            hashtext(CAST(#{requestId} AS text)))
+    </select>
+
+    <sql id="payoutStateExpression">
+        CASE
+            WHEN ap.amount &lt;= 0 THEN 'NO_PAYMENT'
+            WHEN EXISTS (
+                SELECT 1
+                FROM payment_order po
+                JOIN fund_transaction ft
+                  ON ft.transaction_type = 'COMMISSION'
+                 AND ft.source_detail_id = po.id
+                 AND ft.source_number = po.payment_number
+                 AND ft.is_deleted = false
+                WHERE po.source_type = 'COMMISSION' AND po.source_id = ap.id
+                  AND po.status = 'ACTIVE' AND po.is_deleted = false
+                  AND ft.status = 'UNKNOWN'
+            ) THEN 'UNKNOWN'
+            WHEN EXISTS (
+                SELECT 1 FROM personnel_payout_change pc
+                WHERE pc.payout_type = 'COMMISSION' AND pc.payout_id = ap.id
+                  AND pc.action = 'PAID' AND pc.failure_reason IS NULL AND pc.is_deleted = false
+            ) THEN 'PAID'
+            ELSE 'PENDING'
+        END
+    </sql>
+
+    <sql id="payoutViewFrom">
+        SELECT ap.*,
+               to_char((ap.payout_month - INTERVAL '1 month'), 'YYYY-MM') AS completion_month,
+               (ap.payout_month + INTERVAL '14 days')::date AS planned_payment_date,
+               (<include refid="payoutStateExpression"/>) AS payment_state,
+               po.id AS payment_order_id,
+               po.payment_number AS payment_number,
+               u.real_name AS reviewer_name,
+               su.real_name AS submitter_name
+        FROM agent_payout ap
+        LEFT JOIN LATERAL (
+            SELECT p.id, p.payment_number
+            FROM payment_order p
+            WHERE p.source_type = 'COMMISSION' AND p.source_id = ap.id
+              AND p.status = 'ACTIVE' AND p.is_deleted = false
+            ORDER BY p.id DESC LIMIT 1
+        ) po ON true
+        LEFT JOIN sys_user u ON u.id = ap.reviewed_by AND u.is_deleted = false
+        LEFT JOIN sys_user su ON su.id = ap.create_user AND su.is_deleted = false
+        WHERE ap.is_deleted = false
+        <if test="payoutMonth != null">
+            AND ap.payout_month = #{payoutMonth}
+        </if>
+        <if test="query != null">
+            <if test="query.payoutNumber != null and query.payoutNumber != ''">
+                AND STRPOS(LOWER(ap.payout_number), LOWER(#{query.payoutNumber})) &gt; 0
+            </if>
+            <if test="query.agentId != null">
+                AND ap.agent_id = #{query.agentId}
+            </if>
+            <if test="query.agentName != null and query.agentName != ''">
+                AND STRPOS(LOWER(ap.agent_name), LOWER(#{query.agentName})) &gt; 0
+            </if>
+            <if test="query.status != null and query.status != ''">
+                AND ap.status = #{query.status}
+            </if>
+            <if test="query.orderNumber != null and query.orderNumber != ''">
+                AND EXISTS (
+                    SELECT 1
+                    FROM agent_payout_item api
+                    JOIN sales_order_completion soc ON soc.id = api.completion_id AND soc.is_deleted = false
+                    JOIN sales_order so ON so.id = soc.order_id AND so.is_deleted = false
+                    WHERE api.payout_id = ap.id AND api.is_deleted = false
+                      AND so.order_number ILIKE CONCAT('%', #{query.orderNumber}, '%')
+                )
+            </if>
+        </if>
+        <if test="scopeAgentId != null">
+            AND ap.agent_id = #{scopeAgentId}
+        </if>
+    </sql>
+
+    <select id="selectPayoutPage" resultType="com.muzhi.minierp.vo.finance.AgentPayoutVO" useCache="false">
+        SELECT pv.*
+        FROM (<include refid="payoutViewFrom"/>) pv
+        WHERE pv.is_deleted = false
+        <if test="query != null and query.paymentStateFilter != null and query.paymentStateFilter != ''">
+            AND pv.payment_state = #{query.paymentStateFilter}
+        </if>
+        <if test="query != null and query.paymentState != null and query.paymentState != ''">
+            AND pv.payment_state = #{query.paymentState}
+        </if>
+        ORDER BY pv.payout_month DESC, pv.id DESC
+    </select>
+
+    <select id="selectPayoutStat" resultType="com.muzhi.minierp.vo.finance.PersonnelPayoutStatVO" useCache="false">
+        SELECT COUNT(*) AS total_count,
+               COUNT(*) FILTER (WHERE pv.status = 'PENDING') AS pending_review_count,
+               COUNT(*) FILTER (WHERE pv.status = 'APPROVED') AS approved_count,
+               COUNT(*) FILTER (WHERE pv.status = 'REJECTED') AS rejected_count,
+               COUNT(*) FILTER (WHERE pv.payment_state = 'PAID') AS paid_count,
+               COUNT(*) FILTER (WHERE pv.payment_state = 'UNKNOWN') AS unknown_count,
+               COUNT(*) FILTER (WHERE pv.payment_state = 'NO_PAYMENT') AS no_payment_count,
+               COALESCE(SUM(pv.amount), 0) AS total_amount,
+               COALESCE(SUM(CASE WHEN pv.payment_state = 'PAID' THEN pv.amount ELSE 0 END), 0) AS paid_amount,
+               COALESCE(SUM(CASE WHEN pv.payment_state = 'PENDING' THEN pv.amount ELSE 0 END), 0) AS remaining_amount
+        FROM (<include refid="payoutViewFrom"/>) pv
+        WHERE pv.is_deleted = false
+        <if test="query != null and query.paymentStateFilter != null and query.paymentStateFilter != ''">
+            AND pv.payment_state = #{query.paymentStateFilter}
+        </if>
+        <if test="query != null and query.paymentState != null and query.paymentState != ''">
+            AND pv.payment_state = #{query.paymentState}
+        </if>
+    </select>
+
+    <select id="selectNormalByMonth" resultType="com.muzhi.minierp.entity.finance.AgentPayout" useCache="false">
+        SELECT * FROM agent_payout
+        WHERE payout_month = #{payoutMonth} AND original_payout_id IS NULL AND is_deleted = false
+        ORDER BY id ASC
+    </select>
+
 </mapper>

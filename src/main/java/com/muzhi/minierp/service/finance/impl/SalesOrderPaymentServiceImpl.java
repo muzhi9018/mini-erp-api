@@ -9,6 +9,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.muzhi.minierp.entity.finance.SalesOrderPayment;
 import com.muzhi.minierp.entity.finance.SalesOrderPaymentAttachment;
+import com.muzhi.minierp.entity.finance.SalesOrderPaymentRefund;
+import com.muzhi.minierp.entity.finance.SalesOrderPaymentRefundAttachment;
 import com.muzhi.minierp.entity.finance.PaymentAccount;
 import com.muzhi.minierp.entity.sales.SalesOrder;
 import com.muzhi.minierp.entity.system.Attachment;
@@ -19,6 +21,8 @@ import com.muzhi.minierp.enums.OssModelEnum;
 import com.muzhi.minierp.exception.BusinessException;
 import com.muzhi.minierp.mapper.finance.SalesOrderPaymentAttachmentMapper;
 import com.muzhi.minierp.mapper.finance.SalesOrderPaymentMapper;
+import com.muzhi.minierp.mapper.finance.SalesOrderPaymentRefundAttachmentMapper;
+import com.muzhi.minierp.mapper.finance.SalesOrderPaymentRefundMapper;
 import com.muzhi.minierp.mapper.finance.PaymentAccountMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
@@ -27,12 +31,14 @@ import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.sales.SalesOrderChangeSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.finance.ISalesOrderPaymentService;
+import com.muzhi.minierp.service.purchase.PurchaseSubmissionHash;
 import com.muzhi.minierp.service.sales.ISalesOrderService;
 import com.muzhi.minierp.service.sales.SalesOrderChangeRecorder;
 import com.muzhi.minierp.service.sales.SubmissionHash;
 import com.muzhi.minierp.service.system.IAttachmentService;
 import com.muzhi.minierp.util.Assert;
 import com.muzhi.minierp.util.BeanConvertUtils;
+import com.muzhi.minierp.vo.finance.SalesOrderPaymentRefundVO;
 import com.muzhi.minierp.vo.finance.SalesOrderPaymentVO;
 import com.muzhi.minierp.vo.system.AttachmentVO;
 import lombok.RequiredArgsConstructor;
@@ -42,8 +48,11 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +82,10 @@ public class SalesOrderPaymentServiceImpl extends ServiceImpl<SalesOrderPaymentM
 
     private final SalesOrderPaymentAttachmentMapper salesOrderPaymentAttachmentMapper;
 
+    private final SalesOrderPaymentRefundMapper salesOrderPaymentRefundMapper;
+
+    private final SalesOrderPaymentRefundAttachmentMapper salesOrderPaymentRefundAttachmentMapper;
+
     private final PaymentAccountMapper paymentAccountMapper;
 
     private final SysUserMapper sysUserMapper;
@@ -98,6 +111,7 @@ public class SalesOrderPaymentServiceImpl extends ServiceImpl<SalesOrderPaymentM
         }
         this.enrichAttachments(views);
         this.enrichUsers(views);
+        this.enrichProviderRefundSummary(views, false);
         Page<SalesOrderPaymentVO> viewPage = new Page<>(pageNum, pageSize, result.getTotal());
         viewPage.setRecords(views);
         return viewPage;
@@ -115,6 +129,7 @@ public class SalesOrderPaymentServiceImpl extends ServiceImpl<SalesOrderPaymentM
         Page<SalesOrderPaymentVO> page = new Page<>(pageNum, pageSize);
         IPage<SalesOrderPaymentVO> result = super.baseMapper.selectReviewPage(page, query);
         this.enrichAttachments(result.getRecords());
+        this.enrichProviderRefundSummary(result.getRecords(), false);
         return result;
     }
 
@@ -141,6 +156,7 @@ public class SalesOrderPaymentServiceImpl extends ServiceImpl<SalesOrderPaymentM
         List<SalesOrderPaymentVO> views = List.of(view);
         this.enrichAttachments(views);
         this.enrichUsers(views);
+        this.enrichProviderRefundSummary(views, true);
         return view;
     }
 
@@ -518,6 +534,259 @@ public class SalesOrderPaymentServiceImpl extends ServiceImpl<SalesOrderPaymentM
         SalesOrderPayment saved = this.load(payment.getId());
         changes.payment(saved, OrderEnum.ChangeAction.UPDATE, before);
         return this.readView(payment.getId(), order);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public SalesOrderPaymentRefundVO recordProviderRefund(SalesOrderPaymentRefundVO form) {
+        SecurityUtils.requireFinanceRole();
+        UserPrincipal actor = SecurityUtils.getCurrentUser();
+        Assert.isNull(actor, "order.authentication-required", "请先登录后再操作");
+        Long userId = actor.getId();
+        salesOrderMapper.lockRequest(userId, form.getRequestId());
+
+        List<Long> attachmentIds = form.getAttachmentIds().stream().distinct().toList();
+        String hash = PurchaseSubmissionHash.hash(Arrays.asList(
+                "PROVIDER_REFUND",
+                form.getPaymentId(),
+                StringUtils.trimToNull(form.getCurrency()),
+                PurchaseSubmissionHash.amount(form.getAmount()),
+                PurchaseSubmissionHash.instant(form.getRefundedAt()),
+                StringUtils.trimToNull(form.getReason()),
+                StringUtils.trimToNull(form.getRemark()),
+                attachmentIds
+        ));
+
+        LambdaQueryWrapper<SalesOrderPaymentRefund> retryQuery = Wrappers.lambdaQuery();
+        retryQuery.eq(SalesOrderPaymentRefund::getCreateUser, userId);
+        retryQuery.eq(SalesOrderPaymentRefund::getRequestId, form.getRequestId());
+        SalesOrderPaymentRefund existing = salesOrderPaymentRefundMapper.selectOne(retryQuery);
+        if (existing != null) {
+            boolean conflict = !hash.equals(existing.getRequestHash());
+            Assert.isTrue(conflict, "order.request-conflict", "该提交标识已用于其他内容");
+            return this.buildSingleProviderRefundView(existing);
+        }
+
+        SalesOrderPayment snapshot = this.load(form.getPaymentId());
+        SalesOrder order = salesOrderService.lockOrder(snapshot.getOrderId());
+        SalesOrderPayment payment = super.baseMapper.selectForUpdate(snapshot.getId());
+        Assert.isNull(payment, "order.payment.not-found", "收款记录不存在或已删除");
+        boolean effective = OrderEnum.PaymentStatus.EFFECTIVE.getCode().equals(payment.getStatus());
+        Assert.isTrue(!effective, "order.payment.refund-not-effective",
+                "只有已生效的客户收款才能登记服务商侧原币退款核对记录");
+
+        String requestedCurrency = StringUtils.trimToNull(form.getCurrency());
+        if (requestedCurrency != null) {
+            boolean currencyMismatch = !requestedCurrency.equals(order.getCurrency());
+            Assert.isTrue(currencyMismatch, "order.payment.refund-currency-mismatch",
+                    "服务商侧原币退款币种必须与原订单销售币种一致，不能自动换算");
+        }
+
+        boolean beforePaidAt = form.getRefundedAt().isBefore(payment.getPaidAt());
+        Assert.isTrue(beforePaidAt, "order.payment.refund-time-before-payment",
+                "服务商侧退款时间不能早于原客户收款时间");
+
+        LambdaQueryWrapper<SalesOrderPaymentRefund> sumQuery = Wrappers.lambdaQuery();
+        sumQuery.eq(SalesOrderPaymentRefund::getPaymentId, payment.getId());
+        List<SalesOrderPaymentRefund> priorRefunds = salesOrderPaymentRefundMapper.selectList(sumQuery);
+        BigDecimal alreadyRefunded = BigDecimal.ZERO;
+        for (SalesOrderPaymentRefund prior : priorRefunds) {
+            if (prior.getAmount() != null) {
+                alreadyRefunded = alreadyRefunded.add(prior.getAmount());
+            }
+        }
+        BigDecimal remaining = payment.getAmount().subtract(alreadyRefunded);
+        boolean exceeds = form.getAmount().compareTo(remaining) > 0;
+        Assert.isTrue(exceeds, "order.payment.refund-exceeds",
+                "本次服务商侧原币退款金额超过该笔收款剩余可核对退款金额 {0}",
+                remaining.setScale(2, RoundingMode.HALF_UP));
+
+        this.validateVoucherAttachments(attachmentIds);
+
+        SalesOrderPaymentRefund refund = new SalesOrderPaymentRefund();
+        refund.setId(IdWorker.getId());
+        refund.setOrderId(order.getId());
+        refund.setPaymentId(payment.getId());
+        refund.setCurrency(order.getCurrency());
+        refund.setAmount(form.getAmount().setScale(2, RoundingMode.HALF_UP));
+        refund.setRefundedAt(form.getRefundedAt());
+        refund.setPaymentAccountId(payment.getPaymentAccountId());
+        refund.setAccountTitle(payment.getAccountTitle());
+        refund.setAccountNo(payment.getAccountNo());
+        refund.setAccountName(payment.getAccountName());
+        refund.setBankCode(payment.getBankCode());
+        refund.setBankName(payment.getBankName());
+        refund.setBranchName(payment.getBranchName());
+        refund.setReason(form.getReason().strip());
+        refund.setRemark(StringUtils.trimToNull(form.getRemark()));
+        refund.setOperatorRoleCode(actor.getRoleCode());
+        refund.setRequestId(form.getRequestId());
+        refund.setRequestHash(hash);
+        refund.setIsDeleted(false);
+        salesOrderPaymentRefundMapper.insert(refund);
+
+        int sortOrder = 0;
+        for (Long attachmentId : attachmentIds) {
+            SalesOrderPaymentRefundAttachment link = new SalesOrderPaymentRefundAttachment();
+            link.setId(IdWorker.getId());
+            link.setRefundId(refund.getId());
+            link.setAttachmentId(attachmentId);
+            link.setSortOrder(sortOrder);
+            link.setIsDeleted(false);
+            salesOrderPaymentRefundAttachmentMapper.insert(link);
+            sortOrder++;
+        }
+
+        SalesOrderPaymentRefund saved = salesOrderPaymentRefundMapper.selectById(refund.getId());
+        return this.buildProviderRefundViews(List.of(saved), order, Map.of(payment.getId(), payment)).get(0);
+    }
+
+    @Override
+    public List<SalesOrderPaymentRefundVO> listProviderRefunds(Long orderId, Long paymentId) {
+        this.checkReceiptAccess();
+        SalesOrder order;
+        LambdaQueryWrapper<SalesOrderPaymentRefund> query = Wrappers.lambdaQuery();
+        if (paymentId != null) {
+            SalesOrderPayment payment = this.load(paymentId);
+            order = this.requirePaymentReadableOrder(payment.getOrderId());
+            query.eq(SalesOrderPaymentRefund::getPaymentId, paymentId);
+        } else {
+            order = this.requirePaymentReadableOrder(orderId);
+            query.eq(SalesOrderPaymentRefund::getOrderId, order.getId());
+        }
+        query.orderByDesc(SalesOrderPaymentRefund::getRefundedAt, SalesOrderPaymentRefund::getId);
+        List<SalesOrderPaymentRefund> refunds = salesOrderPaymentRefundMapper.selectList(query);
+        if (refunds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> paymentIds = refunds.stream().map(SalesOrderPaymentRefund::getPaymentId).distinct().toList();
+        Map<Long, SalesOrderPayment> paymentById = new HashMap<>();
+        for (SalesOrderPayment payment : super.baseMapper.selectByIds(paymentIds)) {
+            paymentById.put(payment.getId(), payment);
+        }
+        return this.buildProviderRefundViews(refunds, order, paymentById);
+    }
+
+    private SalesOrder requirePaymentReadableOrder(Long orderId) {
+        if (SecurityUtils.isFinanceRole() && this.hasAuthority(REVIEW_QUERY_AUTHORITY)) {
+            SalesOrder order = salesOrderMapper.selectById(orderId);
+            Assert.isNull(order, "order.not-found", "订单不存在或已删除");
+            return order;
+        }
+        return salesOrderService.requireReadable(orderId);
+    }
+
+    private SalesOrderPaymentRefundVO buildSingleProviderRefundView(SalesOrderPaymentRefund refund) {
+        SalesOrder order = salesOrderMapper.selectById(refund.getOrderId());
+        SalesOrderPayment payment = super.baseMapper.selectById(refund.getPaymentId());
+        Map<Long, SalesOrderPayment> paymentById = payment == null ? Map.of() : Map.of(payment.getId(), payment);
+        return this.buildProviderRefundViews(List.of(refund), order, paymentById).get(0);
+    }
+
+    private void enrichProviderRefundSummary(List<SalesOrderPaymentVO> views, boolean includeList) {
+        if (views == null || views.isEmpty()) {
+            return;
+        }
+        List<Long> paymentIds = views.stream().map(SalesOrderPaymentVO::getId).filter(Objects::nonNull).toList();
+        if (paymentIds.isEmpty()) {
+            return;
+        }
+        LambdaQueryWrapper<SalesOrderPaymentRefund> query = Wrappers.lambdaQuery();
+        query.in(SalesOrderPaymentRefund::getPaymentId, paymentIds);
+        query.orderByDesc(SalesOrderPaymentRefund::getRefundedAt, SalesOrderPaymentRefund::getId);
+        List<SalesOrderPaymentRefund> allRefunds = salesOrderPaymentRefundMapper.selectList(query);
+        Map<Long, BigDecimal> refundedByPayment = new HashMap<>();
+        Map<Long, List<SalesOrderPaymentRefund>> groupedRefunds = new HashMap<>();
+        for (SalesOrderPaymentRefund refund : allRefunds) {
+            BigDecimal amt = refund.getAmount() == null ? BigDecimal.ZERO : refund.getAmount();
+            refundedByPayment.merge(refund.getPaymentId(), amt, BigDecimal::add);
+            groupedRefunds.computeIfAbsent(refund.getPaymentId(), key -> new ArrayList<>()).add(refund);
+        }
+        for (SalesOrderPaymentVO view : views) {
+            BigDecimal refunded = refundedByPayment.getOrDefault(view.getId(), BigDecimal.ZERO)
+                    .setScale(2, RoundingMode.HALF_UP);
+            view.setProviderRefundedAmount(refunded);
+            if (OrderEnum.PaymentStatus.EFFECTIVE.getCode().equals(view.getStatus()) && view.getAmount() != null) {
+                BigDecimal rem = view.getAmount().subtract(refunded);
+                if (rem.signum() < 0) {
+                    rem = BigDecimal.ZERO;
+                }
+                view.setProviderRemainingRefundableAmount(rem.setScale(2, RoundingMode.HALF_UP));
+            } else {
+                view.setProviderRemainingRefundableAmount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+            }
+            if (includeList) {
+                List<SalesOrderPaymentRefund> list = groupedRefunds.getOrDefault(view.getId(), List.of());
+                if (list.isEmpty()) {
+                    view.setProviderRefunds(List.of());
+                } else {
+                    SalesOrder order = salesOrderMapper.selectById(view.getOrderId());
+                    SalesOrderPayment payment = super.baseMapper.selectById(view.getId());
+                    Map<Long, SalesOrderPayment> paymentMap = payment == null
+                            ? Map.of() : Map.of(payment.getId(), payment);
+                    view.setProviderRefunds(this.buildProviderRefundViews(list, order, paymentMap));
+                }
+            }
+        }
+    }
+
+    private List<SalesOrderPaymentRefundVO> buildProviderRefundViews(List<SalesOrderPaymentRefund> refunds,
+            SalesOrder order, Map<Long, SalesOrderPayment> paymentById) {
+        if (refunds == null || refunds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> refundIds = refunds.stream().map(SalesOrderPaymentRefund::getId).toList();
+        LambdaQueryWrapper<SalesOrderPaymentRefundAttachment> attQuery = Wrappers.lambdaQuery();
+        attQuery.in(SalesOrderPaymentRefundAttachment::getRefundId, refundIds);
+        attQuery.orderByAsc(SalesOrderPaymentRefundAttachment::getSortOrder, SalesOrderPaymentRefundAttachment::getId);
+        List<SalesOrderPaymentRefundAttachment> links = salesOrderPaymentRefundAttachmentMapper.selectList(attQuery);
+        List<Long> attachmentIds = links.stream().map(SalesOrderPaymentRefundAttachment::getAttachmentId).distinct().toList();
+        Map<Long, Attachment> attachmentById = new HashMap<>();
+        if (!attachmentIds.isEmpty()) {
+            for (Attachment attachment : attachmentService.listByIds(attachmentIds)) {
+                attachmentById.put(attachment.getId(), attachment);
+            }
+        }
+        Map<Long, String> urls = attachmentIds.isEmpty() ? Map.of() : attachmentService.getAuthorizedUrls(attachmentIds);
+        Map<Long, List<AttachmentVO>> attViewsByRefund = new HashMap<>();
+        for (SalesOrderPaymentRefundAttachment link : links) {
+            Attachment attachment = attachmentById.get(link.getAttachmentId());
+            if (attachment == null) {
+                continue;
+            }
+            AttachmentVO av = BeanConvertUtils.convert(attachment, AttachmentVO.class);
+            av.setPreviewUrl(urls.get(attachment.getId()));
+            attViewsByRefund.computeIfAbsent(link.getRefundId(), key -> new ArrayList<>()).add(av);
+        }
+        List<Long> userIds = refunds.stream().map(SalesOrderPaymentRefund::getCreateUser)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<Long, String> userNames = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            for (SysUser user : sysUserMapper.selectByIds(userIds)) {
+                String name = StringUtils.isNotBlank(user.getRealName()) ? user.getRealName() : user.getUsername();
+                userNames.put(user.getId(), name);
+            }
+        }
+        List<SalesOrderPaymentRefundVO> result = new ArrayList<>();
+        for (SalesOrderPaymentRefund refund : refunds) {
+            SalesOrderPaymentRefundVO vo = BeanConvertUtils.convert(refund, SalesOrderPaymentRefundVO.class);
+            if (vo.getAmount() != null) {
+                vo.setAmount(vo.getAmount().setScale(2, RoundingMode.HALF_UP));
+            }
+            if (order != null) {
+                vo.setOrderNumber(order.getOrderNumber());
+                vo.setCustomerName(order.getCustomerName());
+            }
+            SalesOrderPayment payment = paymentById.get(refund.getPaymentId());
+            if (payment != null) {
+                vo.setPaymentCategory(payment.getCategory());
+                vo.setPaymentAmount(payment.getAmount() == null ? null : payment.getAmount().setScale(2, RoundingMode.HALF_UP));
+            }
+            vo.setOperatorName(userNames.get(refund.getCreateUser()));
+            vo.setAttachments(attViewsByRefund.getOrDefault(refund.getId(), List.of()));
+            result.add(vo);
+        }
+        return result;
     }
 
     private void checkReceiptAccess() {

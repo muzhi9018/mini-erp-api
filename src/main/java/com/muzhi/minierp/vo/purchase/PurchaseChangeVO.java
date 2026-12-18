@@ -31,6 +31,11 @@ public class PurchaseChangeVO extends PurchaseChange {
 
     private String operatorName;
 
+    /**
+     * 历史记录来源类型：PURCHASE=采购及付款历史，PAYROLL=工资发放历史，COMMISSION=代理佣金发放历史。
+     */
+    private String recordType;
+
     private List<AttachmentVO> beforeAttachments;
 
     private List<AttachmentVO> afterAttachments;

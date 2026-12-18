@@ -178,7 +178,10 @@ public interface PurchaseEnum {
 
         ALL("ALL", "付款汇总"),
         EMPLOYEE("EMPLOYEE", "员工报销"),
-        SUPPLIER("SUPPLIER", "供应商付款");
+        SUPPLIER("SUPPLIER", "供应商付款"),
+        COMPENSATION("COMPENSATION", "订单赔付"),
+        PAYROLL("PAYROLL", "员工薪资"),
+        COMMISSION("COMMISSION", "代理佣金");
 
         private final String code;
 

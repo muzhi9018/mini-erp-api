@@ -2,4 +2,290 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.sales.SalesOrderProblemMapper">
 
+    <select id="lockRequest" resultType="int" useCache="false" flushCache="true">
+        SELECT 1 FROM pg_advisory_xact_lock(hashtext(CONCAT('problem_req:', #{userId})), hashtext(CAST(#{requestId} AS text)))
+    </select>
+
+    <select id="lockDailySequence" resultType="int" useCache="false" flushCache="true">
+        SELECT 1 FROM pg_advisory_xact_lock(hashtext('sales_order_problem_no'), CAST(#{numberDate} AS date) - DATE '2000-01-01')
+    </select>
+
+    <select id="selectMaxDailySequence" resultType="int" useCache="false" flushCache="true">
+        SELECT MAX(CAST(SUBSTRING(problem_number FROM LENGTH(#{prefix}) + 1) AS integer))
+        FROM sales_order_problem
+        WHERE problem_number LIKE CONCAT(#{prefix}, '%')
+          AND SUBSTRING(problem_number FROM LENGTH(#{prefix}) + 1) ~ '^[0-9]+$'
+    </select>
+
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.sales.SalesOrderProblem" useCache="false" flushCache="true">
+        SELECT *
+        FROM sales_order_problem
+        WHERE id = #{id} AND is_deleted = false
+        FOR UPDATE
+    </select>
+
+    <select id="selectOrderOptionPage" resultType="com.muzhi.minierp.entity.sales.SalesOrder" useCache="false">
+        SELECT so.*
+        FROM sales_order so
+        WHERE so.is_deleted = false
+        <if test="scopeAgentId != null">
+            AND so.agent_id = #{scopeAgentId}
+        </if>
+        <if test="scopeSalespersonId != null">
+            AND so.salesperson_id = #{scopeSalespersonId}
+        </if>
+        <if test="query != null and query.status != null and query.status != ''">
+            AND so.status = #{query.status}
+        </if>
+        <if test="query != null and query.currency != null and query.currency != ''">
+            AND so.currency = #{query.currency}
+        </if>
+        <if test="query != null and query.salespersonId != null">
+            AND so.salesperson_id = #{query.salespersonId}
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+                STRPOS(LOWER(so.order_number), LOWER(#{keyword})) &gt; 0
+                OR STRPOS(LOWER(COALESCE(so.customer_name, '')), LOWER(#{keyword})) &gt; 0
+                OR STRPOS(LOWER(COALESCE(so.contact_name, '')), LOWER(#{keyword})) &gt; 0
+                OR EXISTS (
+                    SELECT 1
+                    FROM sales_order_item soi
+                    LEFT JOIN product_snapshot ps ON ps.id = soi.snapshot_id
+                    WHERE soi.order_id = so.id
+                      AND soi.is_deleted = false
+                      AND (
+                          STRPOS(LOWER(COALESCE(soi.product_name, '')), LOWER(#{keyword})) &gt; 0
+                          OR STRPOS(LOWER(COALESCE(ps.product_name, '')), LOWER(#{keyword})) &gt; 0
+                      )
+                )
+            )
+        </if>
+        ORDER BY so.gmt_create DESC, so.id DESC
+    </select>
+
+    <sql id="problemBaseCte">
+        WITH RECURSIVE comp_chain AS (
+            SELECT t.id,
+                   p.source_id AS problem_id,
+                   t.status,
+                   t.amount
+            FROM payment_order p
+            JOIN fund_transaction t
+              ON t.transaction_type = 'PAYMENT'
+             AND t.source_detail_id = p.id
+             AND t.source_number = p.payment_number
+             AND t.is_deleted = false
+            WHERE p.is_deleted = false
+              AND p.source_type = 'COMPENSATION'
+            UNION ALL
+            SELECT child.id,
+                   root.problem_id,
+                   child.status,
+                   child.amount
+            FROM fund_transaction child
+            JOIN comp_chain root ON child.original_transaction_id = root.id
+            WHERE child.is_deleted = false
+        ),
+        pnet AS (
+            SELECT problem_id,
+                   COALESCE(-SUM(CASE WHEN status = 'POSTED' THEN amount ELSE 0 END), 0) AS net_paid_amount,
+                   COUNT(*) FILTER (WHERE status = 'UNKNOWN') AS unknown_count
+            FROM comp_chain
+            GROUP BY problem_id
+        ),
+        prb AS (
+            SELECT sp.*,
+                   so.currency AS order_currency,
+                   so.order_number AS order_number,
+                   so.customer_name AS customer_name,
+                   so.salesperson_id AS salesperson_id,
+                   so.salesperson_name AS salesperson_name,
+                   so.agent_id AS agent_id,
+                   conf.id AS confirmed_revision_id,
+                   conf.loss_amount AS confirmed_loss_amount,
+                   conf.new_loss_amount AS confirmed_new_loss_amount,
+                   COALESCE(conf.compensation_amount, 0) AS confirmed_compensation_amount,
+                   COALESCE(conf.deduction_amount, 0) AS confirmed_deduction_amount,
+                   draft.id AS draft_revision_id,
+                   COALESCE(pnet.net_paid_amount, 0) AS paid_amount,
+                   COALESCE(pnet.unknown_count, 0) AS unknown_count,
+                   CASE
+                       WHEN conf.id IS NOT NULL AND draft.id IS NOT NULL THEN 'CHANGE_PENDING'
+                       WHEN conf.id IS NOT NULL THEN 'CONFIRMED'
+                       ELSE 'UNCONFIRMED'
+                   END AS finance_confirm_status,
+                   CASE
+                       WHEN COALESCE(pnet.unknown_count, 0) &gt; 0 THEN 'UNKNOWN'
+                       WHEN conf.id IS NULL OR COALESCE(conf.compensation_amount, 0) &lt;= 0 THEN 'NO_COMPENSATION'
+                       WHEN COALESCE(pnet.net_paid_amount, 0) &gt;= conf.compensation_amount THEN 'PAID'
+                       WHEN COALESCE(pnet.net_paid_amount, 0) &gt; 0 THEN 'PARTIAL'
+                       ELSE 'PENDING'
+                   END AS compensation_progress,
+                   CASE
+                       WHEN conf.id IS NOT NULL AND COALESCE(conf.deduction_amount, 0) &gt; 0 THEN 'PENDING'
+                       ELSE 'NONE'
+                   END AS deduction_status
+            FROM sales_order_problem sp
+            JOIN sales_order so
+              ON so.id = sp.order_id
+             AND so.is_deleted = false
+            LEFT JOIN sales_order_problem_revision conf
+              ON conf.problem_id = sp.id
+             AND conf.status = 'CONFIRMED'
+             AND conf.is_deleted = false
+            LEFT JOIN sales_order_problem_revision draft
+              ON draft.problem_id = sp.id
+             AND draft.status = 'DRAFT'
+             AND draft.is_deleted = false
+            LEFT JOIN pnet ON pnet.problem_id = sp.id
+            WHERE sp.is_deleted = false
+            <if test="!finance">
+                <choose>
+                    <when test="scopeSalespersonId != null">
+                        AND so.salesperson_id = #{scopeSalespersonId}
+                    </when>
+                    <when test="scopeAgentId != null">
+                        AND so.agent_id = #{scopeAgentId}
+                    </when>
+                    <otherwise>
+                        AND 1 = 0
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="query != null">
+                <if test="query.problemNumber != null and query.problemNumber != ''">
+                    AND STRPOS(LOWER(sp.problem_number), LOWER(#{query.problemNumber})) &gt; 0
+                </if>
+                <if test="query.orderId != null">
+                    AND sp.order_id = #{query.orderId}
+                </if>
+                <if test="query.orderNumber != null and query.orderNumber != ''">
+                    AND STRPOS(LOWER(so.order_number), LOWER(#{query.orderNumber})) &gt; 0
+                </if>
+                <if test="query.customerName != null and query.customerName != ''">
+                    AND STRPOS(LOWER(COALESCE(so.customer_name, '')), LOWER(#{query.customerName})) &gt; 0
+                </if>
+                <if test="query.salespersonId != null">
+                    AND so.salesperson_id = #{query.salespersonId}
+                </if>
+                <if test="query.salespersonName != null and query.salespersonName != ''">
+                    AND STRPOS(LOWER(COALESCE(so.salesperson_name, '')), LOWER(#{query.salespersonName})) &gt; 0
+                </if>
+                <if test="query.problemType != null and query.problemType != ''">
+                    AND sp.problem_type = #{query.problemType}
+                </if>
+                <if test="query.status != null and query.status != ''">
+                    AND sp.status = #{query.status}
+                </if>
+                <if test="query.discoveredFrom != null">
+                    AND sp.discovered_date &gt;= #{query.discoveredFrom}
+                </if>
+                <if test="query.discoveredTo != null">
+                    AND sp.discovered_date &lt;= #{query.discoveredTo}
+                </if>
+            </if>
+        )
+    </sql>
+
+    <sql id="problemDerivedWhere">
+        <where>
+            <if test="query != null and query.financeConfirmStatus != null and query.financeConfirmStatus != ''">
+                AND prb.finance_confirm_status = #{query.financeConfirmStatus}
+            </if>
+            <if test="query != null and query.compensationProgress != null and query.compensationProgress != ''">
+                AND prb.compensation_progress = #{query.compensationProgress}
+            </if>
+            <if test="query != null and query.deductionStatus != null and query.deductionStatus != ''">
+                AND prb.deduction_status = #{query.deductionStatus}
+            </if>
+        </where>
+    </sql>
+
+    <select id="selectProblemPage" resultType="com.muzhi.minierp.entity.sales.SalesOrderProblem" useCache="false">
+        <include refid="problemBaseCte"/>
+        SELECT prb.*
+        FROM prb
+        <include refid="problemDerivedWhere"/>
+        ORDER BY prb.gmt_create DESC, prb.id DESC
+    </select>
+
+    <select id="selectProblemStat" resultType="com.muzhi.minierp.vo.sales.SalesOrderProblemStatVO" useCache="false">
+        <include refid="problemBaseCte"/>
+        SELECT COUNT(*) AS total_count,
+               COUNT(*) FILTER (WHERE prb.status = 'DRAFT') AS draft_count,
+               COUNT(*) FILTER (WHERE prb.status = 'PROCESSING') AS processing_count,
+               COUNT(*) FILTER (WHERE prb.status = 'CLOSED') AS closed_count,
+               COUNT(*) FILTER (WHERE prb.status = 'VOIDED') AS voided_count,
+               COALESCE(SUM(CASE WHEN prb.status &lt;&gt; 'VOIDED' AND prb.confirmed_revision_id IS NOT NULL
+                   THEN prb.confirmed_loss_amount ELSE 0 END), 0) AS confirmed_loss_amount,
+               COALESCE(SUM(CASE WHEN prb.status &lt;&gt; 'VOIDED' AND prb.confirmed_revision_id IS NOT NULL
+                   THEN prb.confirmed_new_loss_amount ELSE 0 END), 0) AS new_loss_amount,
+               COALESCE(SUM(CASE WHEN prb.status &lt;&gt; 'VOIDED' AND prb.confirmed_revision_id IS NOT NULL
+                   THEN prb.confirmed_compensation_amount ELSE 0 END), 0) AS confirmed_compensation_amount,
+               COALESCE(SUM(prb.paid_amount), 0) AS paid_compensation_amount,
+               COALESCE(SUM(CASE WHEN prb.status &lt;&gt; 'VOIDED' AND prb.confirmed_revision_id IS NOT NULL
+                   THEN GREATEST(prb.confirmed_compensation_amount - prb.paid_amount, 0)
+                   ELSE 0 END), 0) AS remaining_compensation_amount
+        FROM prb
+        <include refid="problemDerivedWhere"/>
+    </select>
+
+    <select id="selectOriginalLossStatByCurrency" resultType="com.muzhi.minierp.vo.sales.CurrencyAmountVO" useCache="false">
+        <include refid="problemBaseCte"/>
+        SELECT prb.order_currency AS currency,
+               COALESCE(SUM(prb.original_loss_amount), 0) AS amount,
+               COUNT(*) AS count
+        FROM prb
+        <where>
+            AND prb.status &lt;&gt; 'VOIDED'
+            AND prb.original_loss_amount IS NOT NULL
+            <if test="query != null and query.financeConfirmStatus != null and query.financeConfirmStatus != ''">
+                AND prb.finance_confirm_status = #{query.financeConfirmStatus}
+            </if>
+            <if test="query != null and query.compensationProgress != null and query.compensationProgress != ''">
+                AND prb.compensation_progress = #{query.compensationProgress}
+            </if>
+            <if test="query != null and query.deductionStatus != null and query.deductionStatus != ''">
+                AND prb.deduction_status = #{query.deductionStatus}
+            </if>
+        </where>
+        GROUP BY prb.order_currency
+        ORDER BY prb.order_currency ASC
+    </select>
+
+    <select id="selectOrderMetrics" resultType="com.muzhi.minierp.model.sales.OrderProblemMetric" useCache="false">
+        SELECT sp.order_id,
+               COUNT(*) AS problem_count,
+               COALESCE(SUM(CASE WHEN r.id IS NOT NULL THEN r.new_loss_amount ELSE 0 END), 0) AS effective_new_loss_amount,
+               COALESCE(SUM(CASE WHEN r.id IS NOT NULL THEN r.deduction_amount ELSE 0 END), 0) AS used_deduction_amount
+        FROM sales_order_problem sp
+        LEFT JOIN sales_order_problem_revision r
+          ON r.problem_id = sp.id
+         AND r.status = 'CONFIRMED'
+         AND r.is_deleted = false
+        WHERE sp.is_deleted = false
+          AND sp.status &lt;&gt; 'VOIDED'
+          AND sp.order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+            #{orderId}
+        </foreach>
+        GROUP BY sp.order_id
+    </select>
+
+    <select id="selectOrderUsedDeduction" resultType="java.math.BigDecimal" useCache="false" flushCache="true">
+        SELECT COALESCE(SUM(r.deduction_amount), 0)
+        FROM sales_order_problem sp
+        JOIN sales_order_problem_revision r
+          ON r.problem_id = sp.id
+         AND r.status = 'CONFIRMED'
+         AND r.is_deleted = false
+        WHERE sp.is_deleted = false
+          AND sp.status &lt;&gt; 'VOIDED'
+          AND sp.order_id = #{orderId}
+        <if test="excludeProblemId != null">
+            AND sp.id &lt;&gt; #{excludeProblemId}
+        </if>
+    </select>
+
 </mapper>

@@ -17,6 +17,11 @@ import org.apache.ibatis.annotations.Param;
 public interface AgentMapper extends BaseMapper<Agent> {
 
     /**
+     * 在生成佣金事务内锁定代理档案。
+     */
+    Agent selectForUpdate(@Param("id") Long id);
+
+    /**
      * 分页读取明确字段及当前关联展示信息。
      */
     IPage<AgentVO> findByPage(IPage<AgentVO> page, @Param("query") TeamProfileQueryVO query);

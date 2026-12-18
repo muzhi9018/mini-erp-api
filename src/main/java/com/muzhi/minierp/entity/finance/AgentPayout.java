@@ -1,11 +1,13 @@
 package com.muzhi.minierp.entity.finance;
 
+import com.alibaba.fastjson2.annotation.JSONField;
 import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -79,6 +81,7 @@ public class AgentPayout implements Serializable {
     /**
      * 计划发放月份，固定保存当月首日，正常发放归集上月完结订单
      */
+    @JSONField(format = "yyyy-MM", deserialize = false)
     @TableField("payout_month")
     private LocalDate payoutMonth;
 
@@ -169,6 +172,7 @@ public class AgentPayout implements Serializable {
     /**
      * 乐观锁版本
      */
+    @Version
     @TableField("version")
     private Integer version;
 }

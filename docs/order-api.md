@@ -155,6 +155,8 @@
 | `POST /orderPayment/create` | `SalesOrderPaymentVO` | 保存后的收款 | 销售或财务录入 |
 | `POST /orderPayment/approve` | `{id, version}` | 审核通过的收款 | 收款审核 |
 | `POST /orderPayment/reject` | `{id, version, rejectReason}` | 已驳回的收款 | 收款审核 |
+| `POST /orderPayment/provider-refund` | `SalesOrderPaymentRefundVO`（已生效收款服务商侧原币退款核对，含 `requestId` 与凭证） | `SalesOrderPaymentRefundVO` | 收款审核（财务/管理角色） |
+| `GET /orderPayment/provider-refund/list` | `orderId` 或 `paymentId` | `List<SalesOrderPaymentRefundVO>` | 订单读取或收款审核查询（代理拒绝） |
 
 录入示例：
 
@@ -253,5 +255,5 @@
 
 - 采购单主档、采购完成回写、预计采购金额与采购权限随采购模块实现；`sales_order_cost` 已预留 `PURCHASE` 来源和唯一索引。
 - F3 已实现完结、入账前修订、独立/自动入账、正式提成与代理佣金查询及 F4 读取衔接；不提供成交字段修改、删除、恢复、退款、撤销完结、错账冲正、客户档案、发货物流、库存扣减。
-- 不提前实现 F4 工资单/代理佣金发放单/复核/实际付款，不实现 F5 问题订单与赔付。
+- F4 人员月度发放已落地，契约见 [F4 人员月度发放契约](f4-personnel-payout-api.md)；F5 问题订单、人民币损失确认及统一赔付已落地，`GET /salesOrder/list` 与 `GET /salesOrder/detail` 已扩展只读问题汇总字段（`problemCount`、`effectiveProblemNewLossAmount`、`adjustedOperatingResult`、`problems`），完整契约见 [F5 问题订单与赔付契约](f5-problem-compensation-api.md)。
 - 附件类型、大小和数量上限沿用项目附件服务现状，正式策略待统一规范后补充。

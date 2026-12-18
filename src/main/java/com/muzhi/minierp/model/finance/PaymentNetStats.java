@@ -32,6 +32,11 @@ public class PaymentNetStats {
     private Long unknownCount;
 
     /**
+     * 处于 UNKNOWN 状态的金额合计（-SUM(UNKNOWN.amount)）。
+     */
+    private BigDecimal unknownAmount;
+
+    /**
      * 历史上存在过的 POSTED 记录笔数（用于判断从未实付）。
      */
     private Long postedCount;

@@ -2,4 +2,144 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.sales.SalesOrderProblemLossItemMapper">
 
+    <select id="selectConfirmedReferencedAmount" resultType="java.math.BigDecimal" useCache="false" flushCache="true">
+        SELECT COALESCE(SUM(li.amount), 0)
+        FROM sales_order_problem_loss_item li
+        JOIN sales_order_problem_revision r
+          ON r.id = li.revision_id
+         AND r.status = 'CONFIRMED'
+         AND r.is_deleted = false
+        JOIN sales_order_problem sp
+          ON sp.id = r.problem_id
+         AND sp.status &lt;&gt; 'VOIDED'
+         AND sp.is_deleted = false
+        WHERE li.is_deleted = false
+          AND li.source_type = #{sourceType}
+          AND li.source_id = #{sourceId}
+        <if test="excludeProblemId != null">
+            AND sp.id &lt;&gt; #{excludeProblemId}
+        </if>
+    </select>
+
+    <select id="selectConfirmedReferencedPurchaseAmount" resultType="java.math.BigDecimal" useCache="false" flushCache="true">
+        SELECT COALESCE(SUM(li.amount), 0)
+        FROM sales_order_problem_loss_item li
+        JOIN sales_order_problem_revision r
+          ON r.id = li.revision_id
+         AND r.status = 'CONFIRMED'
+         AND r.is_deleted = false
+        JOIN sales_order_problem sp
+          ON sp.id = r.problem_id
+         AND sp.status &lt;&gt; 'VOIDED'
+         AND sp.is_deleted = false
+        WHERE li.is_deleted = false
+          AND (
+              (li.source_type = 'PURCHASE_ORDER' AND li.source_id = #{purchaseOrderId})
+              OR (
+                  li.source_type = 'ORDER_COST'
+                  AND EXISTS (
+                      SELECT 1
+                      FROM sales_order_cost c
+                      WHERE c.id = li.source_id
+                        AND c.purchase_order_id = #{purchaseOrderId}
+                        AND c.is_deleted = false
+                  )
+              )
+          )
+        <if test="excludeProblemId != null">
+            AND sp.id &lt;&gt; #{excludeProblemId}
+        </if>
+    </select>
+
+    <select id="countConfirmedReferencesToProblem" resultType="long" useCache="false" flushCache="true">
+        SELECT COUNT(*)
+        FROM sales_order_problem_loss_item ref
+        JOIN sales_order_problem_revision ref_rev
+          ON ref_rev.id = ref.revision_id
+         AND ref_rev.status = 'CONFIRMED'
+         AND ref_rev.is_deleted = false
+        JOIN sales_order_problem ref_prb
+          ON ref_prb.id = ref_rev.problem_id
+         AND ref_prb.status &lt;&gt; 'VOIDED'
+         AND ref_prb.is_deleted = false
+         AND ref_prb.id &lt;&gt; #{problemId}
+        JOIN sales_order_problem_loss_item src
+          ON src.id = ref.source_id
+         AND src.is_deleted = false
+        JOIN sales_order_problem_revision src_rev
+          ON src_rev.id = src.revision_id
+         AND src_rev.problem_id = #{problemId}
+         AND src_rev.status = 'CONFIRMED'
+         AND src_rev.is_deleted = false
+        WHERE ref.is_deleted = false
+          AND ref.source_type = 'PROBLEM_LOSS_ITEM'
+    </select>
+
+    <select id="selectReferencingProblemNumbers" resultType="java.lang.String" useCache="false" flushCache="true">
+        SELECT DISTINCT ref_prb.problem_number
+        FROM sales_order_problem_loss_item ref
+        JOIN sales_order_problem_revision ref_rev
+          ON ref_rev.id = ref.revision_id
+         AND ref_rev.status = 'CONFIRMED'
+         AND ref_rev.is_deleted = false
+        JOIN sales_order_problem ref_prb
+          ON ref_prb.id = ref_rev.problem_id
+         AND ref_prb.status &lt;&gt; 'VOIDED'
+         AND ref_prb.is_deleted = false
+         AND ref_prb.id &lt;&gt; #{problemId}
+        JOIN sales_order_problem_loss_item src
+          ON src.id = ref.source_id
+         AND src.is_deleted = false
+        JOIN sales_order_problem_revision src_rev
+          ON src_rev.id = src.revision_id
+         AND src_rev.problem_id = #{problemId}
+         AND src_rev.status = 'CONFIRMED'
+         AND src_rev.is_deleted = false
+        WHERE ref.is_deleted = false
+          AND ref.source_type = 'PROBLEM_LOSS_ITEM'
+        ORDER BY ref_prb.problem_number ASC
+    </select>
+
+    <select id="selectConfirmedReferencesByRevision" resultType="com.muzhi.minierp.model.sales.ProblemLossItemReference" useCache="false" flushCache="true">
+        SELECT src.id AS source_item_id,
+               COALESCE(SUM(ref.amount), 0) AS referenced_amount,
+               STRING_AGG(DISTINCT ref_prb.problem_number, '、' ORDER BY ref_prb.problem_number) AS referencing_problem_numbers
+        FROM sales_order_problem_loss_item ref
+        JOIN sales_order_problem_revision ref_rev
+          ON ref_rev.id = ref.revision_id
+         AND ref_rev.status = 'CONFIRMED'
+         AND ref_rev.is_deleted = false
+        JOIN sales_order_problem ref_prb
+          ON ref_prb.id = ref_rev.problem_id
+         AND ref_prb.status &lt;&gt; 'VOIDED'
+         AND ref_prb.is_deleted = false
+         AND ref_prb.id &lt;&gt; #{excludeProblemId}
+        JOIN sales_order_problem_loss_item src
+          ON src.id = ref.source_id
+         AND src.revision_id = #{revisionId}
+         AND src.is_deleted = false
+        WHERE ref.is_deleted = false
+          AND ref.source_type = 'PROBLEM_LOSS_ITEM'
+        GROUP BY src.id
+        ORDER BY referenced_amount DESC, src.id ASC
+    </select>
+
+    <update id="rebindProblemItemReferences">
+        UPDATE sales_order_problem_loss_item ref
+           SET source_id = #{newItemId},
+               gmt_modified = CURRENT_TIMESTAMP
+          FROM sales_order_problem_revision ref_rev,
+               sales_order_problem ref_prb
+         WHERE ref.revision_id = ref_rev.id
+           AND ref_rev.problem_id = ref_prb.id
+           AND ref_prb.order_id = #{orderId}
+           AND ref_prb.status &lt;&gt; 'VOIDED'
+           AND ref_prb.is_deleted = false
+           AND ref_rev.status IN ('CONFIRMED', 'DRAFT')
+           AND ref_rev.is_deleted = false
+           AND ref.is_deleted = false
+           AND ref.source_type = 'PROBLEM_LOSS_ITEM'
+           AND ref.source_id = #{oldItemId}
+    </update>
+
 </mapper>

@@ -53,6 +53,11 @@ public enum OssModelEnum {
      */
     PURCHASE_VOUCHER("采购凭证", "PURCHASE_VOUCHER", "purchase/voucher"),
 
+    /**
+     * 销售订单问题说明、处理及核对依据附件
+     */
+    ORDER_PROBLEM_ATTACHMENT("问题订单附件", "ORDER_PROBLEM_ATTACHMENT", "order/problem-attachment"),
+
     ;
 
     /**

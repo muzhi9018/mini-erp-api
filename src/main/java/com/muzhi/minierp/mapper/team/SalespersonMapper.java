@@ -17,6 +17,11 @@ import org.apache.ibatis.annotations.Param;
 public interface SalespersonMapper extends BaseMapper<Salesperson> {
 
     /**
+     * 在生成工资事务内锁定销售档案。
+     */
+    Salesperson selectForUpdate(@Param("id") Long id);
+
+    /**
      * 分页读取明确字段及当前关联展示信息。
      */
     IPage<SalespersonVO> findByPage(IPage<SalespersonVO> page, @Param("query") TeamProfileQueryVO query);

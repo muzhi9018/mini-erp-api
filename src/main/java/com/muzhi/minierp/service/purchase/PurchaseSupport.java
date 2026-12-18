@@ -12,13 +12,17 @@ import com.muzhi.minierp.entity.purchase.PurchaseOrder;
 import com.muzhi.minierp.entity.purchase.PurchaseOrderReceipt;
 import com.muzhi.minierp.entity.purchase.PurchaseOrderRevision;
 import com.muzhi.minierp.entity.sales.SalesOrder;
+import com.muzhi.minierp.entity.sales.SalesOrderProblem;
+import com.muzhi.minierp.entity.sales.SalesOrderProblemRevision;
 import com.muzhi.minierp.entity.system.SysUser;
 import com.muzhi.minierp.entity.team.Agent;
 import com.muzhi.minierp.entity.team.Salesperson;
 import com.muzhi.minierp.enums.DefaultRoleEnum;
 import com.muzhi.minierp.enums.HttpStatus;
 import com.muzhi.minierp.enums.PaymentEnum;
+import com.muzhi.minierp.enums.ProblemEnum;
 import com.muzhi.minierp.enums.PurchaseEnum;
+import com.muzhi.minierp.enums.PersonnelEnum;
 import com.muzhi.minierp.enums.ReimbursementEnum;
 import com.muzhi.minierp.enums.TeamEnum;
 import com.muzhi.minierp.mapper.finance.SalesOrderCostMapper;
@@ -30,11 +34,15 @@ import com.muzhi.minierp.mapper.purchase.PurchaseOrderMapper;
 import com.muzhi.minierp.mapper.purchase.PurchaseOrderReceiptMapper;
 import com.muzhi.minierp.mapper.purchase.PurchaseOrderRevisionMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
+import com.muzhi.minierp.mapper.sales.SalesOrderProblemMapper;
+import com.muzhi.minierp.mapper.sales.SalesOrderProblemRevisionMapper;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
 import com.muzhi.minierp.mapper.team.AgentMapper;
 import com.muzhi.minierp.mapper.team.SalespersonMapper;
 import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.finance.PaymentNetStats;
+import com.muzhi.minierp.model.finance.PersonnelPayoutSource;
+import com.muzhi.minierp.service.finance.PersonnelPayoutSupport;
 import com.muzhi.minierp.model.purchase.PurchaseChangeItemSnapshot;
 import com.muzhi.minierp.model.purchase.PurchaseChangeSnapshot;
 import com.muzhi.minierp.model.purchase.PurchaseFinancialSummary;
@@ -110,6 +118,12 @@ public class PurchaseSupport {
     private final AgentMapper agentMapper;
 
     private final IPurchaseChangeService purchaseChangeService;
+
+    private final PersonnelPayoutSupport personnelPayoutSupport;
+
+    private final SalesOrderProblemMapper salesOrderProblemMapper;
+
+    private final SalesOrderProblemRevisionMapper salesOrderProblemRevisionMapper;
 
     /**
      * 获取当前登录用户，未登录抛出拒绝访问。
@@ -252,9 +266,17 @@ public class PurchaseSupport {
             return;
         }
         boolean employeeStage = PaymentEnum.SourceType.REIMBURSEMENT.getCode().equals(view.getSourceType());
-        boolean allowed = employeeStage
-                ? this.canReadEmployeeBankDetails(view.getPayeeId())
-                : this.canReadSupplierBankDetails();
+        boolean compensationStage = PaymentEnum.SourceType.COMPENSATION.getCode().equals(view.getSourceType());
+        boolean allowed;
+        if (employeeStage) {
+            allowed = this.canReadEmployeeBankDetails(view.getPayeeId());
+        } else if (compensationStage) {
+            allowed = SecurityUtils.isFinanceRole()
+                    || SecurityUtils.hasAuthority(PAYMENT_QUERY_AUTHORITY)
+                    || SecurityUtils.hasAuthority("finance-manager:payment-order:execute");
+        } else {
+            allowed = this.canReadSupplierBankDetails();
+        }
         if (!allowed) {
             view.setAccountName(null);
             view.setBankName(null);
@@ -757,13 +779,151 @@ public class PurchaseSupport {
                         payment, netPaid, hasUnknown, false, reimbursement);
                 blockReason = order != null ? "采购尚未审批通过" : "付款单来源不存在";
             }
+        } else if (PaymentEnum.SourceType.PAYROLL.getCode().equals(payment.getSourceType())
+                || PaymentEnum.SourceType.COMMISSION.getCode().equals(payment.getSourceType())) {
+            PersonnelPayoutSource source = personnelPayoutSupport.load(payment.getSourceType(),
+                    payment.getSourceId());
+            boolean voided = PurchaseEnum.PaymentStatus.VOIDED.getCode().equals(payment.getStatus());
+            boolean consistent = source != null
+                    && PersonnelEnum.Status.APPROVED.getCode().equals(source.getStatus())
+                    && payment.getAmount() != null && source.getAmount() != null
+                    && payment.getAmount().compareTo(source.getAmount()) == 0
+                    && Objects.equals(payment.getPayeeId(), source.getPayeeId())
+                    && Objects.equals(payment.getPayeeName(), source.getPayeeName())
+                    && Objects.equals(payment.getAccountName(), source.getAccountName())
+                    && Objects.equals(payment.getBankName(), source.getBankName())
+                    && Objects.equals(payment.getAccountNo(), source.getAccountNo())
+                    && StringUtils.isNotBlank(payment.getAccountName())
+                    && StringUtils.isNotBlank(payment.getBankName())
+                    && StringUtils.isNotBlank(payment.getAccountNo());
+            boolean paidFact = source != null
+                    && personnelPayoutSupport.existsPaid(payment.getSourceType(), source.getPayoutId());
+            if (voided) {
+                executionStatus = PurchaseEnum.PaymentExecutionStatus.VOIDED.getCode();
+                blockReason = "付款单已作废";
+            } else if (hasUnknown) {
+                executionStatus = PurchaseEnum.PaymentExecutionStatus.UNKNOWN.getCode();
+                blockReason = "存在银行结果待核对记录，请先核实原交易";
+            } else if (paidFact || (netPaid != null && payment.getAmount() != null
+                    && netPaid.compareTo(payment.getAmount()) >= 0)) {
+                executionStatus = PurchaseEnum.PaymentExecutionStatus.PAID.getCode();
+                blockReason = paidFact ? "已全额发放，不能重复或分笔支付" : "付款单已付清";
+            } else {
+                executionStatus = PurchaseEnum.PaymentExecutionStatus.PENDING.getCode();
+                if (source == null) {
+                    blockReason = "来源发放单不存在";
+                } else if (!PersonnelEnum.Status.APPROVED.getCode().equals(source.getStatus())) {
+                    blockReason = "来源发放单尚未复核通过";
+                } else if (!consistent) {
+                    blockReason = "收款对象、收款资料或金额与来源发放单不一致";
+                } else {
+                    blockReason = null;
+                }
+            }
+            if (source != null) {
+                view.setSourceNumber(source.getDocumentNumber());
+                view.setSourceStatus(source.getStatus());
+                view.setSourceVersion(source.getVersion());
+            }
+        } else if (PaymentEnum.SourceType.COMPENSATION.getCode().equals(payment.getSourceType())) {
+            SalesOrderProblem problem = payment.getSourceId() == null
+                    ? null : salesOrderProblemMapper.selectById(payment.getSourceId());
+            SalesOrderProblemRevision confirmed = null;
+            SalesOrderProblemRevision draft = null;
+            BigDecimal problemNetPaid = BigDecimal.ZERO;
+            boolean problemUnknown = false;
+            if (problem != null) {
+                view.setSourceNumber(problem.getProblemNumber());
+                view.setProblemNumber(problem.getProblemNumber());
+                view.setSourceStatus(problem.getStatus());
+                view.setSourceVersion(problem.getVersion());
+                SalesOrder salesOrder = salesOrderMapper.selectById(problem.getOrderId());
+                if (salesOrder != null) {
+                    view.setOrderId(salesOrder.getId());
+                    view.setOrderNumber(salesOrder.getOrderNumber());
+                }
+                LambdaQueryWrapper<SalesOrderProblemRevision> revQuery = Wrappers.lambdaQuery();
+                revQuery.eq(SalesOrderProblemRevision::getProblemId, problem.getId());
+                revQuery.in(SalesOrderProblemRevision::getStatus,
+                        ProblemEnum.RevisionStatus.CONFIRMED.getCode(),
+                        ProblemEnum.RevisionStatus.DRAFT.getCode());
+                for (SalesOrderProblemRevision rev : salesOrderProblemRevisionMapper.selectList(revQuery)) {
+                    if (ProblemEnum.RevisionStatus.CONFIRMED.getCode().equals(rev.getStatus())) {
+                        confirmed = rev;
+                    } else if (ProblemEnum.RevisionStatus.DRAFT.getCode().equals(rev.getStatus())) {
+                        draft = rev;
+                    }
+                }
+                LambdaQueryWrapper<PaymentOrder> peerQuery = Wrappers.lambdaQuery();
+                peerQuery.eq(PaymentOrder::getSourceType, PaymentEnum.SourceType.COMPENSATION.getCode());
+                peerQuery.eq(PaymentOrder::getSourceId, problem.getId());
+                List<PaymentOrder> peers = paymentOrderMapper.selectList(peerQuery);
+                Map<Long, PaymentNetStats> peerStats = this.loadNetStats(
+                        peers.stream().map(PaymentOrder::getId).toList());
+                for (PaymentOrder peer : peers) {
+                    PaymentNetStats peerStat = peerStats.get(peer.getId());
+                    if (peerStat != null && peerStat.getNetPaidAmount() != null) {
+                        problemNetPaid = problemNetPaid.add(peerStat.getNetPaidAmount());
+                    }
+                    if (peerStat != null && peerStat.getUnknownCount() != null && peerStat.getUnknownCount() > 0) {
+                        problemUnknown = true;
+                    }
+                }
+            }
+            boolean pendingCompChange = draft != null;
+            view.setHasPendingChange(pendingCompChange);
+            BigDecimal confirmedComp = confirmed == null || confirmed.getCompensationAmount() == null
+                    ? BigDecimal.ZERO : confirmed.getCompensationAmount();
+            boolean voided = PurchaseEnum.PaymentStatus.VOIDED.getCode().equals(payment.getStatus());
+            if (voided) {
+                executionStatus = PurchaseEnum.PaymentExecutionStatus.VOIDED.getCode();
+                blockReason = "付款单已作废";
+            } else if (hasUnknown) {
+                executionStatus = PurchaseEnum.PaymentExecutionStatus.UNKNOWN.getCode();
+                blockReason = "存在银行结果待核对记录，请先核实原交易";
+            } else if (netPaid.compareTo(payment.getAmount()) >= 0) {
+                executionStatus = PurchaseEnum.PaymentExecutionStatus.PAID.getCode();
+                blockReason = "付款单已付清";
+            } else if (problem == null) {
+                executionStatus = PurchaseEnum.PaymentExecutionStatus.PAUSED.getCode();
+                blockReason = "来源问题单不存在";
+            } else if (pendingCompChange || confirmed == null
+                    || ProblemEnum.Status.DRAFT.getCode().equals(problem.getStatus())
+                    || ProblemEnum.Status.VOIDED.getCode().equals(problem.getStatus())) {
+                executionStatus = PurchaseEnum.PaymentExecutionStatus.PAUSED.getCode();
+                blockReason = pendingCompChange ? "问题单存在待确认的财务变更，付款已暂停" : "问题单尚未完成财务确认或已作废";
+            } else if (ProblemEnum.Status.CLOSED.getCode().equals(problem.getStatus())) {
+                executionStatus = netPaid.signum() > 0
+                        ? PurchaseEnum.PaymentExecutionStatus.PARTIAL.getCode()
+                        : PurchaseEnum.PaymentExecutionStatus.PENDING.getCode();
+                blockReason = "问题单已关闭，不能继续执行付款";
+            } else {
+                executionStatus = netPaid.signum() > 0
+                        ? PurchaseEnum.PaymentExecutionStatus.PARTIAL.getCode()
+                        : PurchaseEnum.PaymentExecutionStatus.PENDING.getCode();
+                if (problemUnknown) {
+                    blockReason = "同问题单存在银行结果待核对的赔付交易，请先核实原交易";
+                } else if (confirmedComp.signum() <= 0 || problemNetPaid.compareTo(confirmedComp) >= 0) {
+                    blockReason = "问题单确认赔付总额已结清";
+                } else if (StringUtils.isBlank(payment.getPayeeName())
+                        || StringUtils.isBlank(payment.getAccountName())
+                        || StringUtils.isBlank(payment.getBankName())
+                        || StringUtils.isBlank(payment.getAccountNo())) {
+                    blockReason = "收款资料快照不完整";
+                } else {
+                    blockReason = null;
+                }
+            }
         } else {
             executionStatus = this.computeGenericExecutionStatus(payment, netPaid, hasUnknown);
             blockReason = PurchaseEnum.PaymentStatus.VOIDED.getCode().equals(payment.getStatus())
                     ? "付款单已作废" : null;
         }
         view.setExecutionStatus(executionStatus);
-        view.setExecutable(purchaseLinked && blockReason == null);
+        boolean personnelSource = PaymentEnum.SourceType.PAYROLL.getCode().equals(payment.getSourceType())
+                || PaymentEnum.SourceType.COMMISSION.getCode().equals(payment.getSourceType());
+        boolean compensationSource = PaymentEnum.SourceType.COMPENSATION.getCode().equals(payment.getSourceType());
+        view.setExecutable((purchaseLinked || personnelSource || compensationSource) && blockReason == null);
         view.setBlockReason(blockReason);
         this.maskPaymentBankIfNeeded(view);
         return view;

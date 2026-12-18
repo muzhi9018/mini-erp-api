@@ -7,6 +7,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.io.Serial;
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -62,4 +63,19 @@ public class SalesOrderPaymentVO extends SalesOrderPayment {
      * 审核人显示名称
      */
     private String reviewerName;
+
+    /**
+     * 已登记的服务商侧原币真实退款核对合计（原订单币种，不产生公司 CNY 流水）
+     */
+    private BigDecimal providerRefundedAmount;
+
+    /**
+     * 剩余可登记的服务商侧原币退款核对金额（仅已生效收款返回）
+     */
+    private BigDecimal providerRemainingRefundableAmount;
+
+    /**
+     * 服务商侧原币真实退款核对记录列表（仅详情接口返回）
+     */
+    private List<SalesOrderPaymentRefundVO> providerRefunds;
 }

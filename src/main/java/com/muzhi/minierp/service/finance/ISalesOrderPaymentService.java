@@ -3,7 +3,10 @@ package com.muzhi.minierp.service.finance;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.muzhi.minierp.entity.finance.SalesOrderPayment;
+import com.muzhi.minierp.vo.finance.SalesOrderPaymentRefundVO;
 import com.muzhi.minierp.vo.finance.SalesOrderPaymentVO;
+
+import java.util.List;
 
 /**
  * <p>
@@ -49,4 +52,14 @@ public interface ISalesOrderPaymentService extends IService<SalesOrderPayment> {
      * 按版本修改尚未审核的收款及凭证。
      */
     SalesOrderPaymentVO updatePending(SalesOrderPaymentVO form);
+
+    /**
+     * 为已生效客户原币收款登记服务商侧真实退款核对记录，保留原收款且不产生公司 CNY 资金流水。
+     */
+    SalesOrderPaymentRefundVO recordProviderRefund(SalesOrderPaymentRefundVO form);
+
+    /**
+     * 按收款或订单查询服务商侧原币真实退款核对记录列表。
+     */
+    List<SalesOrderPaymentRefundVO> listProviderRefunds(Long orderId, Long paymentId);
 }

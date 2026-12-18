@@ -1,11 +1,15 @@
 package com.muzhi.minierp.entity.sales;
 
+import com.alibaba.fastjson2.annotation.JSONField;
 import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.muzhi.minierp.handler.type.JsonbTypeHandler;
+import com.muzhi.minierp.handler.type.VaultUuidTypeHandler;
+import com.muzhi.minierp.model.sales.ProblemChangeSnapshot;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -13,6 +17,7 @@ import lombok.ToString;
 import java.io.Serial;
 import java.io.Serializable;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 /**
  * <p>
@@ -25,12 +30,12 @@ import java.time.OffsetDateTime;
 @Getter
 @Setter
 @ToString
-@TableName("sales_order_problem_change")
+@TableName(value = "sales_order_problem_change", autoResultMap = true)
 public class SalesOrderProblemChange implements Serializable {
 
     @Serial
     private static final long serialVersionUID = 6560301067325494310L;
-    
+
     /**
      * 主键
      */
@@ -101,24 +106,26 @@ public class SalesOrderProblemChange implements Serializable {
     /**
      * 操作前快照
      */
-    @TableField("before_data")
-    private Object beforeData;
+    @TableField(value = "before_data", typeHandler = JsonbTypeHandler.class)
+    private ProblemChangeSnapshot beforeData;
 
     /**
      * 操作后快照，包含操作结果及关联单据依据
      */
-    @TableField("after_data")
-    private Object afterData;
+    @TableField(value = "after_data", typeHandler = JsonbTypeHandler.class)
+    private ProblemChangeSnapshot afterData;
 
     /**
      * 人工提交的幂等键，仅主操作记录保存
      */
-    @TableField("request_id")
-    private Object requestId;
+    @TableField(value = "request_id", typeHandler = VaultUuidTypeHandler.class)
+    private UUID requestId;
 
     /**
      * 规范化请求内容的 SHA-256 摘要，与请求键成对保存
      */
+    @JSONField(serialize = false, deserialize = false)
+    @ToString.Exclude
     @TableField("request_hash")
     private String requestHash;
 }

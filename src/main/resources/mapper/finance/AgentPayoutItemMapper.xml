@@ -2,4 +2,28 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.finance.AgentPayoutItemMapper">
 
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.finance.AgentPayoutItem" useCache="false" flushCache="true">
+        SELECT * FROM agent_payout_item WHERE id = #{id} AND is_deleted = false FOR UPDATE
+    </select>
+
+    <select id="selectViewsByPayoutId" resultType="com.muzhi.minierp.vo.finance.AgentPayoutItemVO" useCache="false">
+        SELECT api.*,
+               so.id AS order_id,
+               so.order_number,
+               so.customer_name,
+               so.salesperson_name,
+               soc.gmt_create AS completion_time,
+               soc.agent_commission_share,
+               soc.agent_profit_share,
+               soc.agent_amount AS entitled_amount,
+               ft.posted_at,
+               to_char(soc.gmt_create AT TIME ZONE 'Asia/Taipei', 'YYYY-MM') AS completion_month
+        FROM agent_payout_item api
+        JOIN sales_order_completion soc ON soc.id = api.completion_id AND soc.is_deleted = false
+        JOIN sales_order so ON so.id = soc.order_id AND so.is_deleted = false
+        LEFT JOIN fund_transaction ft ON ft.id = soc.fund_transaction_id AND ft.is_deleted = false
+        WHERE api.payout_id = #{payoutId} AND api.is_deleted = false
+        ORDER BY api.id ASC
+    </select>
+
 </mapper>

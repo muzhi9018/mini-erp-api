@@ -23,6 +23,10 @@
         LEFT JOIN agent a ON a.id = p.agent_id AND a.is_deleted = false
     </sql>
 
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.team.Salesperson" useCache="false" flushCache="true">
+        SELECT * FROM salesperson WHERE id = #{id} AND is_deleted = false FOR UPDATE
+    </select>
+
     <select id="findByPage" resultMap="profile">
         <include refid="projection"/>
         WHERE p.is_deleted = false

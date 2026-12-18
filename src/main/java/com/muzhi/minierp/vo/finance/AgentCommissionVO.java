@@ -19,4 +19,14 @@ public class AgentCommissionVO extends SalesCommissionVO {
 
     @Serial
     private static final long serialVersionUID = 8123490812349081234L;
+
+    /**
+     * 已纳入的代理佣金发放单 ID（原单或补发单）。
+     */
+    private Long payoutId;
+
+    /**
+     * 已纳入的代理佣金发放单号。
+     */
+    private String payoutNumber;
 }

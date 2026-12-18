@@ -388,3 +388,7 @@ F4 使用规则：发放月 `payoutMonth` 对应完结月 `payoutMonth.minusMont
 - 纯财务计算由无状态 `OrderProfitCalculator` 承担，完结预览、正式完结、修订预览、正式修订及最终入账共用同一公式。
 - 入账失败历史由 `ISalesOrderPostingFailureService` / `SalesOrderPostingFailureServiceImpl` 以 `REQUIRES_NEW` 独立事务追加。
 - `ICommissionQueryService` / `CommissionQueryServiceImpl` / `CommissionQueryMapper` 因销售与代理双身份数据范围、列表/汇总/明细一致筛选、完结月份归属及 F4 月度只读汇总需求独立保留，保持只读且不承载完结写入、资金记账或利润重算。
+
+## 10. F4 联动补充
+
+F4 已实现人员月度发放与统一付款；本节原有“F3 不返回/不伪造 F4 发放状态”的语义保持为 F3 快照不修改，但 F4 已在 `/salesCommission/list|stat|detail` 与 `/agentCommission/list|stat|detail` 只读补充 `payoutStatus`、`payrollId`/`payrollNumber`（或 `payoutId`/`payoutNumber`）及 `paidAmount`（仅提成/佣金部分，不含基本工资），不扩大原计提合计。完整契约见 [f4-personnel-payout-api.md](f4-personnel-payout-api.md)。

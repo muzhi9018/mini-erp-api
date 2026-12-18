@@ -2,4 +2,41 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.sales.SalesOrderProblemChangeMapper">
 
+    <resultMap id="ProblemChangeResultMap" type="com.muzhi.minierp.entity.sales.SalesOrderProblemChange" autoMapping="true">
+        <id column="id" property="id"/>
+        <result column="before_data" property="beforeData" typeHandler="com.muzhi.minierp.handler.type.JsonbTypeHandler"/>
+        <result column="after_data" property="afterData" typeHandler="com.muzhi.minierp.handler.type.JsonbTypeHandler"/>
+        <result column="request_id" property="requestId" typeHandler="com.muzhi.minierp.handler.type.VaultUuidTypeHandler"/>
+    </resultMap>
+
+    <select id="selectByRequest" resultMap="ProblemChangeResultMap" useCache="false" flushCache="true">
+        SELECT *
+        FROM sales_order_problem_change
+        WHERE create_user = #{userId}
+          AND request_id = #{requestId, typeHandler=com.muzhi.minierp.handler.type.VaultUuidTypeHandler}
+          AND is_deleted = false
+        LIMIT 1
+    </select>
+
+    <select id="selectPageByPayment" resultMap="ProblemChangeResultMap" useCache="false">
+        SELECT *
+        FROM sales_order_problem_change
+        WHERE problem_id = #{problemId}
+          AND is_deleted = false
+          AND (
+              after_data -&gt;&gt; 'paymentOrderId' = CAST(#{paymentOrderId} AS text)
+              OR before_data -&gt;&gt; 'paymentOrderId' = CAST(#{paymentOrderId} AS text)
+              OR (
+                  jsonb_typeof(after_data -&gt; 'voidedPaymentIds') = 'array'
+                  AND EXISTS (
+                      SELECT 1
+                      FROM jsonb_array_elements_text(after_data -&gt; 'voidedPaymentIds') elem
+                      WHERE elem = CAST(#{paymentOrderId} AS text)
+                  )
+              )
+              OR action IN ('CONFIRM', 'RECONFIRM', 'VOID')
+          )
+        ORDER BY gmt_create DESC, id DESC
+    </select>
+
 </mapper>

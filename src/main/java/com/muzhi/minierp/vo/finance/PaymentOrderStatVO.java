@@ -47,6 +47,21 @@ public class PaymentOrderStatVO implements Serializable {
 
     private Long supplierExecutableCount;
 
+    /**
+     * 当前满足执行条件的订单赔付付款单数量（含待执行及可继续分笔的部分已支付单）。
+     */
+    private Long compensationExecutableCount;
+
+    /**
+     * 当前满足整单支付条件的员工薪资付款单数量。
+     */
+    private Long payrollExecutableCount;
+
+    /**
+     * 当前满足整单支付条件的代理佣金付款单数量。
+     */
+    private Long commissionExecutableCount;
+
     private BigDecimal lockedAmount;
 
     private BigDecimal netPaidAmount;

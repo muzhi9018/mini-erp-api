@@ -81,4 +81,9 @@ public class PaymentOrderExecuteVO implements Serializable {
      * 核实结果待核对记录时的资金记录乐观锁版本。
      */
     private Integer transactionVersion;
+
+    /**
+     * 工资或佣金来源发放单的当前乐观锁版本，仅人员发放来源必填。
+     */
+    private Integer sourceVersion;
 }

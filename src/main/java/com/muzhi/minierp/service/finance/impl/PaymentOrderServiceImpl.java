@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.muzhi.minierp.entity.finance.FundTransaction;
 import com.muzhi.minierp.entity.finance.PaymentOrder;
+import com.muzhi.minierp.entity.finance.PersonnelPayoutChange;
 import com.muzhi.minierp.entity.finance.ReimbursementOrder;
 import com.muzhi.minierp.entity.purchase.PurchaseChange;
 import com.muzhi.minierp.entity.purchase.PurchaseOrderInvoice;
@@ -13,9 +14,16 @@ import com.muzhi.minierp.entity.purchase.PurchaseOrder;
 import com.muzhi.minierp.entity.purchase.PurchaseOrderReceipt;
 import com.muzhi.minierp.entity.purchase.PurchaseOrderRevision;
 import com.muzhi.minierp.entity.sales.SalesOrder;
+import com.muzhi.minierp.entity.sales.SalesOrderProblem;
+import com.muzhi.minierp.entity.sales.SalesOrderProblemChange;
+import com.muzhi.minierp.entity.sales.SalesOrderProblemLossItem;
+import com.muzhi.minierp.entity.sales.SalesOrderProblemRevision;
 import com.muzhi.minierp.enums.DefaultRoleEnum;
+import com.muzhi.minierp.exception.BusinessException;
 import com.muzhi.minierp.enums.FinanceEnum;
 import com.muzhi.minierp.enums.PaymentEnum;
+import com.muzhi.minierp.enums.PersonnelEnum;
+import com.muzhi.minierp.enums.ProblemEnum;
 import com.muzhi.minierp.enums.PurchaseEnum;
 import com.muzhi.minierp.enums.ReimbursementEnum;
 import com.muzhi.minierp.mapper.finance.FundTransactionMapper;
@@ -26,17 +34,27 @@ import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
 import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.finance.PaymentNetStats;
 import com.muzhi.minierp.model.finance.PaymentPosting;
+import com.muzhi.minierp.model.finance.PersonnelPayoutSnapshot;
+import com.muzhi.minierp.model.finance.PersonnelPayoutSource;
 import com.muzhi.minierp.model.finance.UnknownPaymentPosting;
 import com.muzhi.minierp.model.purchase.PurchaseChangeSnapshot;
 import com.muzhi.minierp.model.purchase.PurchaseFinancialSummary;
 import com.muzhi.minierp.model.purchase.PurchaseLockContext;
+import com.muzhi.minierp.model.sales.ProblemChangeSnapshot;
+import com.muzhi.minierp.model.sales.ProblemOrderLockContext;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.finance.IFundPostingService;
 import com.muzhi.minierp.service.finance.IFundTransactionAttachmentService;
 import com.muzhi.minierp.service.finance.IPaymentOrderService;
+import com.muzhi.minierp.service.finance.IPersonnelPayoutChangeService;
+import com.muzhi.minierp.service.finance.PersonnelPayoutSupport;
+import com.muzhi.minierp.service.finance.PersonnelSubmissionHash;
 import com.muzhi.minierp.service.purchase.IPurchaseChangeService;
 import com.muzhi.minierp.service.purchase.PurchaseSubmissionHash;
 import com.muzhi.minierp.service.purchase.PurchaseSupport;
+import com.muzhi.minierp.service.sales.ISalesOrderProblemChangeService;
+import com.muzhi.minierp.service.sales.ISalesOrderProblemLossItemService;
+import com.muzhi.minierp.service.sales.ISalesOrderProblemService;
 import com.muzhi.minierp.util.Assert;
 import com.muzhi.minierp.util.BeanConvertUtils;
 import com.muzhi.minierp.vo.finance.FundTransactionVO;
@@ -46,6 +64,7 @@ import com.muzhi.minierp.vo.finance.PaymentOrderVO;
 import com.muzhi.minierp.vo.finance.PurchasePayableStatVO;
 import com.muzhi.minierp.vo.finance.PurchasePayableVO;
 import com.muzhi.minierp.vo.purchase.PurchaseChangeVO;
+import com.muzhi.minierp.vo.sales.SalesOrderProblemLossItemVO;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -92,6 +111,16 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
     private final IPurchaseChangeService changeService;
 
     private final PurchaseSupport support;
+
+    private final PersonnelPayoutSupport personnelPayoutSupport;
+
+    private final IPersonnelPayoutChangeService personnelPayoutChangeService;
+
+    private final ISalesOrderProblemService salesOrderProblemService;
+
+    private final ISalesOrderProblemLossItemService salesOrderProblemLossItemService;
+
+    private final ISalesOrderProblemChangeService salesOrderProblemChangeService;
 
     @Override
     public IPage<PaymentOrderVO> list(PaymentOrderVO query, Integer pageNum, Integer pageSize) {
@@ -143,6 +172,14 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
     public PaymentOrderVO execute(PaymentOrderExecuteVO form) {
         SecurityUtils.requireFinanceRole();
         support.requireUser();
+        PaymentOrder executeSnapshot = super.baseMapper.selectById(form.getPaymentId());
+        Assert.isNull(executeSnapshot, "purchase.payment.not-found", "付款单不存在");
+        if (this.isPersonnelSource(executeSnapshot.getSourceType())) {
+            return this.executePersonnelPayment(form, executeSnapshot);
+        }
+        if (this.isCompensationSource(executeSnapshot.getSourceType())) {
+            return this.executeCompensationPayment(form, executeSnapshot);
+        }
         String hash = this.hashExecute("EXECUTE", form);
         PurchaseChange existing = changeService.lockAndCheckRequest(form.getRequestId(), hash);
         if (existing != null) {
@@ -194,6 +231,14 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
     public PaymentOrderVO recordUnknown(PaymentOrderExecuteVO form) {
         SecurityUtils.requireFinanceRole();
         support.requireUser();
+        PaymentOrder unknownSnapshot = super.baseMapper.selectById(form.getPaymentId());
+        Assert.isNull(unknownSnapshot, "purchase.payment.not-found", "付款单不存在");
+        if (this.isPersonnelSource(unknownSnapshot.getSourceType())) {
+            return this.recordUnknownPersonnelPayment(form, unknownSnapshot);
+        }
+        if (this.isCompensationSource(unknownSnapshot.getSourceType())) {
+            return this.recordUnknownCompensationPayment(form, unknownSnapshot);
+        }
         String hash = this.hashExecute("RECORD_UNKNOWN", form);
         PurchaseChange existing = changeService.lockAndCheckRequest(form.getRequestId(), hash);
         if (existing != null) {
@@ -248,6 +293,14 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
     public PaymentOrderVO confirmUnknownSuccess(PaymentOrderExecuteVO form) {
         SecurityUtils.requireFinanceRole();
         support.requireUser();
+        PaymentOrder successSnapshot = super.baseMapper.selectById(form.getPaymentId());
+        Assert.isNull(successSnapshot, "purchase.payment.not-found", "付款单不存在");
+        if (this.isPersonnelSource(successSnapshot.getSourceType())) {
+            return this.confirmUnknownSuccessPersonnel(form, successSnapshot);
+        }
+        if (this.isCompensationSource(successSnapshot.getSourceType())) {
+            return this.confirmUnknownSuccessCompensation(form, successSnapshot);
+        }
         String hash = form.getRequestId() == null ? null
                 : PurchaseSubmissionHash.hash(Arrays.asList("CONFIRM_SUCCESS", form.getPaymentId(), form.getVersion(),
                 form.getTransactionId(), form.getTransactionVersion(), form.getAttachmentIds()));
@@ -325,6 +378,14 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
     public PaymentOrderVO confirmUnknownFailed(PaymentOrderExecuteVO form) {
         SecurityUtils.requireFinanceRole();
         support.requireUser();
+        PaymentOrder failedSnapshot = super.baseMapper.selectById(form.getPaymentId());
+        Assert.isNull(failedSnapshot, "purchase.payment.not-found", "付款单不存在");
+        if (this.isPersonnelSource(failedSnapshot.getSourceType())) {
+            return this.confirmUnknownFailedPersonnel(form, failedSnapshot);
+        }
+        if (this.isCompensationSource(failedSnapshot.getSourceType())) {
+            return this.confirmUnknownFailedCompensation(form, failedSnapshot);
+        }
         String hash = form.getRequestId() == null ? null
                 : PurchaseSubmissionHash.hash(Arrays.asList("CONFIRM_FAILED", form.getPaymentId(), form.getVersion(),
                 form.getTransactionId(), form.getTransactionVersion(), form.getReason().strip()));
@@ -363,7 +424,16 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
         Assert.isNull(payment, "purchase.payment.not-found", "付款单不存在");
         PurchaseOrder order = this.loadPurchaseOrder(payment);
         Assert.isTrue(!this.isReadable(payment, order), "purchase.payment.not-found", "付款单不存在");
-        return changeService.listByPayment(paymentId, pageNum, pageSize, support.canReadSupplierBankDetails());
+        if (this.isPersonnelSource(payment.getSourceType())) {
+            return this.listPersonnelPaymentChanges(payment, pageNum, pageSize);
+        }
+        if (this.isCompensationSource(payment.getSourceType())) {
+            return this.listCompensationPaymentChanges(payment, pageNum, pageSize);
+        }
+        IPage<PurchaseChangeVO> result = changeService.listByPayment(paymentId, pageNum, pageSize,
+                support.canReadSupplierBankDetails());
+        result.getRecords().forEach(record -> record.setRecordType("PURCHASE"));
+        return result;
     }
 
     private List<PaymentOrderVO> buildPaymentViews(List<PaymentOrder> payments) {
@@ -448,7 +518,7 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
         }
         Assert.isNull(target, "purchase.payment.not-found", "付款单不存在");
         boolean versionConflict = !Objects.equals(target.getVersion(), expectedVersion);
-        Assert.isTrue(versionConflict, "purchase.payment.version-conflict", "付款单已更新，请重新读取后确认");
+        Assert.isTrue(versionConflict, "purchase.payment.version-conflict", "付款单已更新，请重新读取后确认。");
         return target;
     }
 
@@ -528,7 +598,7 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
         patch.setVersion(payment.getVersion());
         patch.setStatus(payment.getStatus());
         int updated = super.baseMapper.updateById(patch);
-        Assert.isTrue(updated != 1, "purchase.payment.version-conflict", "付款单已更新，请重新读取后确认");
+        Assert.isTrue(updated != 1, "purchase.payment.version-conflict", "付款单已更新，请重新读取后确认。");
         return super.baseMapper.selectById(payment.getId());
     }
 
@@ -571,6 +641,10 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
 
     private boolean isReadable(PaymentOrder payment, PurchaseOrder order) {
         boolean hasPaymentQuery = SecurityUtils.hasAuthority(PurchaseSupport.PAYMENT_QUERY_AUTHORITY);
+        if (this.isPersonnelSource(payment.getSourceType())
+                || this.isCompensationSource(payment.getSourceType())) {
+            return SecurityUtils.isFinanceRole() && hasPaymentQuery;
+        }
         boolean hasPayableQuery = SecurityUtils.hasAuthority(PurchaseSupport.PAYABLE_QUERY_AUTHORITY);
         if (hasPaymentQuery || hasPayableQuery) {
             if (SecurityUtils.isFinanceRole()) {
@@ -796,4 +870,837 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
                 form.getAttachmentIds()
         ));
     }
+
+    private boolean isPersonnelSource(String sourceType) {
+        return PaymentEnum.SourceType.PAYROLL.getCode().equals(sourceType)
+                || PaymentEnum.SourceType.COMMISSION.getCode().equals(sourceType);
+    }
+
+    private String hashPersonnel(String action, PaymentOrderExecuteVO form) {
+        return PersonnelSubmissionHash.hash(Arrays.asList(
+                action, form.getPaymentId(), form.getVersion(), form.getSourceVersion(),
+                form.getAccountId(), PersonnelSubmissionHash.amount(form.getAmount()),
+                PurchaseSubmissionHash.instant(form.getOccurredAt()),
+                StringUtils.trimToNull(form.getReason()), StringUtils.trimToNull(form.getRemark()),
+                form.getAttachmentIds(), form.getTransactionId(), form.getTransactionVersion()
+        ));
+    }
+
+    private PaymentOrderVO executePersonnelPayment(PaymentOrderExecuteVO form, PaymentOrder snapshot) {
+        Assert.isNull(form.getRequestId(), "finance.payout.request-required", "请提供本次提交的唯一标识");
+        Assert.isNull(form.getSourceVersion(), "finance.payout.source-version-required",
+                "请提交来源发放单版本");
+        String payoutType = snapshot.getSourceType();
+        String hash = this.hashPersonnel("EXECUTE", form);
+        PersonnelPayoutChange existing = personnelPayoutChangeService.lockAndCheckRequest(form.getRequestId(), hash);
+        if (existing != null) {
+            return this.replayPersonnelChange(existing, form.getPaymentId());
+        }
+        PersonnelPayoutSource source = personnelPayoutSupport.lock(payoutType, snapshot.getSourceId());
+        Assert.isNull(source, "finance.payout.not-found", "工资或佣金发放单不存在或已删除");
+        PaymentOrder payment = super.baseMapper.selectForUpdate(form.getPaymentId());
+        Assert.isNull(payment, "purchase.payment.not-found", "付款单不存在");
+        this.validatePersonnelPayment(payment, source, form.getPaymentId(), form.getVersion(),
+                form.getSourceVersion(), form.getAmount(), form.getAccountId(), false);
+        BigDecimal paidAlready = this.personnelNetPaid(payment.getId());
+        Assert.isTrue(paidAlready.signum() > 0 || personnelPayoutSupport.existsPaid(payoutType, source.getPayoutId()),
+                "finance.payout.already-paid", "该发放单已发放，不能重复或分笔支付");
+        long executionId = IdWorker.getId();
+        PaymentPosting posting = new PaymentPosting();
+        posting.setSourceId(executionId);
+        posting.setSourceNumber(payment.getPaymentNumber());
+        posting.setSourceDetailId(payment.getId());
+        posting.setOrderId(null);
+        posting.setCounterparty(payment.getPayeeName());
+        posting.setAccountId(form.getAccountId());
+        posting.setAmount(form.getAmount());
+        posting.setOccurredAt(form.getOccurredAt());
+        posting.setReason(StringUtils.trimToNull(form.getReason()));
+        posting.setRemark(StringUtils.trimToNull(form.getRemark()));
+        posting.setAttachmentIds(form.getAttachmentIds());
+        posting.setRequestId(form.getRequestId());
+        FinanceEnum.TransactionType txnType = FinanceEnum.TransactionType.ofCode(payoutType);
+        FundTransaction posted = txnType == FinanceEnum.TransactionType.PAYROLL
+                ? fundPostingService.postPayroll(posting)
+                : fundPostingService.postCommission(posting);
+        this.verifyPersonnelTransaction(posted, payment, payoutType, executionId, form.getAccountId(),
+                form.getAmount(), FinanceEnum.TransactionStatus.POSTED);
+        PaymentOrder saved = this.bumpPaymentVersion(payment);
+        PersonnelPayoutSource updatedSource = personnelPayoutSupport.bumpVersion(payoutType, source);
+        List<com.muzhi.minierp.model.finance.PersonnelPayoutItemSnapshot> items =
+                this.personnelItemSnapshots(payoutType, source.getPayoutId());
+        PersonnelPayoutSnapshot before = personnelPayoutSupport.snapshot(source, items);
+        PersonnelPayoutSnapshot after = personnelPayoutSupport.snapshot(updatedSource, items);
+        after.setPaymentOrderId(saved.getId());
+        after.setPaymentNumber(saved.getPaymentNumber());
+        after.setTransactionId(posted.getId());
+        after.setExecutionId(executionId);
+        after.setReason(StringUtils.trimToNull(form.getReason()));
+        after.setPaymentState(PersonnelEnum.PaymentState.PAID.getCode());
+        personnelPayoutChangeService.append(payoutType, source.getPayoutMonth(), source.getPayeeId(),
+                source.getPayoutId(), updatedSource.getVersion(), PersonnelEnum.Action.PAID.getCode(),
+                before, after, form.getRequestId(), hash);
+        PaymentOrderVO view = this.buildDetailView(saved.getId());
+        view.setLatestExecutionId(executionId);
+        view.setLatestTransactionId(posted.getId());
+        return view;
+    }
+
+    private PaymentOrderVO recordUnknownPersonnelPayment(PaymentOrderExecuteVO form, PaymentOrder snapshot) {
+        Assert.isNull(form.getRequestId(), "finance.payout.request-required", "请提供本次提交的唯一标识");
+        Assert.isNull(form.getSourceVersion(), "finance.payout.source-version-required",
+                "请提交来源发放单版本");
+        String payoutType = snapshot.getSourceType();
+        String hash = this.hashPersonnel("RECORD_UNKNOWN", form);
+        PersonnelPayoutChange existing = personnelPayoutChangeService.lockAndCheckRequest(form.getRequestId(), hash);
+        if (existing != null) {
+            return this.replayPersonnelChange(existing, form.getPaymentId());
+        }
+        PersonnelPayoutSource source = personnelPayoutSupport.lock(payoutType, snapshot.getSourceId());
+        Assert.isNull(source, "finance.payout.not-found", "工资或佣金发放单不存在或已删除");
+        PaymentOrder payment = super.baseMapper.selectForUpdate(form.getPaymentId());
+        Assert.isNull(payment, "purchase.payment.not-found", "付款单不存在");
+        this.validatePersonnelPayment(payment, source, form.getPaymentId(), form.getVersion(),
+                form.getSourceVersion(), form.getAmount(), form.getAccountId(), false);
+        Assert.isTrue(personnelPayoutSupport.existsPaid(payoutType, source.getPayoutId()),
+                "finance.payout.already-paid", "该发放单已发放，不能重复登记支出");
+        long executionId = IdWorker.getId();
+        UnknownPaymentPosting posting = new UnknownPaymentPosting();
+        posting.setTransactionType(payoutType);
+        posting.setSourceId(executionId);
+        posting.setSourceNumber(payment.getPaymentNumber());
+        posting.setSourceDetailId(payment.getId());
+        posting.setOrderId(null);
+        posting.setCounterparty(payment.getPayeeName());
+        posting.setAccountId(form.getAccountId());
+        posting.setAmount(form.getAmount());
+        posting.setOccurredAt(form.getOccurredAt());
+        posting.setReason(form.getReason().strip());
+        posting.setRemark(StringUtils.trimToNull(form.getRemark()));
+        posting.setAttachmentIds(form.getAttachmentIds());
+        FundTransaction unknown = fundPostingService.recordUnknown(posting);
+        this.verifyPersonnelTransaction(unknown, payment, payoutType, executionId, form.getAccountId(),
+                form.getAmount(), FinanceEnum.TransactionStatus.UNKNOWN);
+        PaymentOrder saved = this.bumpPaymentVersion(payment);
+        PersonnelPayoutSource updatedSource = personnelPayoutSupport.bumpVersion(payoutType, source);
+        List<com.muzhi.minierp.model.finance.PersonnelPayoutItemSnapshot> items =
+                this.personnelItemSnapshots(payoutType, source.getPayoutId());
+        PersonnelPayoutSnapshot before = personnelPayoutSupport.snapshot(source, items);
+        PersonnelPayoutSnapshot after = personnelPayoutSupport.snapshot(updatedSource, items);
+        after.setPaymentOrderId(saved.getId());
+        after.setPaymentNumber(saved.getPaymentNumber());
+        after.setTransactionId(unknown.getId());
+        after.setExecutionId(executionId);
+        after.setReason(form.getReason().strip());
+        after.setPaymentState(PersonnelEnum.PaymentState.UNKNOWN.getCode());
+        personnelPayoutChangeService.append(payoutType, source.getPayoutMonth(), source.getPayeeId(),
+                source.getPayoutId(), updatedSource.getVersion(), PersonnelEnum.Action.RECORD_UNKNOWN.getCode(),
+                before, after, form.getRequestId(), hash);
+        PaymentOrderVO view = this.buildDetailView(saved.getId());
+        view.setLatestExecutionId(executionId);
+        view.setLatestTransactionId(unknown.getId());
+        return view;
+    }
+
+    private PaymentOrderVO confirmUnknownSuccessPersonnel(PaymentOrderExecuteVO form, PaymentOrder snapshot) {
+        Assert.isNull(form.getRequestId(), "finance.payout.request-required", "请提供本次提交的唯一标识");
+        Assert.isNull(form.getSourceVersion(), "finance.payout.source-version-required",
+                "请提交来源发放单版本");
+        String payoutType = snapshot.getSourceType();
+        String hash = this.hashPersonnel("CONFIRM_SUCCESS", form);
+        PersonnelPayoutChange existing = personnelPayoutChangeService.lockAndCheckRequest(form.getRequestId(), hash);
+        if (existing != null) {
+            return this.replayPersonnelChange(existing, form.getPaymentId());
+        }
+        PersonnelPayoutSource source = personnelPayoutSupport.lock(payoutType, snapshot.getSourceId());
+        Assert.isNull(source, "finance.payout.not-found", "工资或佣金发放单不存在或已删除");
+        PaymentOrder payment = super.baseMapper.selectForUpdate(form.getPaymentId());
+        Assert.isNull(payment, "purchase.payment.not-found", "付款单不存在");
+        this.validatePersonnelPayment(payment, source, form.getPaymentId(), form.getVersion(),
+                form.getSourceVersion(), payment.getAmount(), null, true);
+        Assert.isTrue(personnelPayoutSupport.existsPaid(payoutType, source.getPayoutId()),
+                "finance.payout.already-paid", "该发放单已领取过成功发放回执");
+        FundTransaction targetTxn = this.verifyPersonnelUnknownTransaction(form.getTransactionId(),
+                form.getTransactionVersion(), payment, payoutType);
+        BigDecimal txnAmount = targetTxn.getAmount().abs();
+        Assert.isTrue(txnAmount.compareTo(payment.getAmount()) != 0, "finance.payout.full-payment-required",
+                "工资及佣金只允许按整单全额一次支付");
+        boolean hasNewAttachments = form.getAttachmentIds() != null && !form.getAttachmentIds().isEmpty();
+        boolean hasExistingAttachments = fundTransactionAttachmentService.listByTransaction(targetTxn.getId())
+                .stream()
+                .anyMatch(file -> file != null && file.getFileSize() != null && file.getFileSize() > 0);
+        Assert.isTrue(!hasNewAttachments && !hasExistingAttachments,
+                "finance.fund.attachments-required", "确认原交易成功前必须已有或补充有效的银行支付回单");
+        FundTransaction posted = fundPostingService.confirmUnknownSuccess(form.getTransactionId(),
+                form.getTransactionVersion());
+        if (hasNewAttachments) {
+            fundTransactionAttachmentService.append(posted.getId(), form.getAttachmentIds());
+        }
+        this.verifyPersonnelTransaction(posted, payment, payoutType, targetTxn.getSourceId(),
+                posted.getAccountId(), txnAmount, FinanceEnum.TransactionStatus.POSTED);
+        PaymentOrder saved = this.bumpPaymentVersion(payment);
+        PersonnelPayoutSource updatedSource = personnelPayoutSupport.bumpVersion(payoutType, source);
+        List<com.muzhi.minierp.model.finance.PersonnelPayoutItemSnapshot> items =
+                this.personnelItemSnapshots(payoutType, source.getPayoutId());
+        PersonnelPayoutSnapshot before = personnelPayoutSupport.snapshot(source, items);
+        PersonnelPayoutSnapshot after = personnelPayoutSupport.snapshot(updatedSource, items);
+        after.setPaymentOrderId(saved.getId());
+        after.setPaymentNumber(saved.getPaymentNumber());
+        after.setTransactionId(posted.getId());
+        after.setExecutionId(posted.getSourceId());
+        after.setPaymentState(PersonnelEnum.PaymentState.PAID.getCode());
+        personnelPayoutChangeService.append(payoutType, source.getPayoutMonth(), source.getPayeeId(),
+                source.getPayoutId(), updatedSource.getVersion(), PersonnelEnum.Action.PAID.getCode(),
+                before, after, form.getRequestId(), hash);
+        PaymentOrderVO view = this.buildDetailView(saved.getId());
+        view.setLatestExecutionId(posted.getSourceId());
+        view.setLatestTransactionId(posted.getId());
+        return view;
+    }
+
+    private PaymentOrderVO confirmUnknownFailedPersonnel(PaymentOrderExecuteVO form, PaymentOrder snapshot) {
+        Assert.isNull(form.getRequestId(), "finance.payout.request-required", "请提供本次提交的唯一标识");
+        Assert.isNull(form.getSourceVersion(), "finance.payout.source-version-required",
+                "请提交来源发放单版本");
+        String payoutType = snapshot.getSourceType();
+        String hash = this.hashPersonnel("CONFIRM_FAILED", form);
+        PersonnelPayoutChange existing = personnelPayoutChangeService.lockAndCheckRequest(form.getRequestId(), hash);
+        if (existing != null) {
+            return this.replayPersonnelChange(existing, form.getPaymentId());
+        }
+        PersonnelPayoutSource source = personnelPayoutSupport.lock(payoutType, snapshot.getSourceId());
+        Assert.isNull(source, "finance.payout.not-found", "工资或佣金发放单不存在或已删除");
+        PaymentOrder payment = super.baseMapper.selectForUpdate(form.getPaymentId());
+        Assert.isNull(payment, "purchase.payment.not-found", "付款单不存在");
+        this.validatePersonnelPayment(payment, source, form.getPaymentId(), form.getVersion(),
+                form.getSourceVersion(), payment.getAmount(), null, true);
+        this.verifyPersonnelUnknownTransaction(form.getTransactionId(), form.getTransactionVersion(),
+                payment, payoutType);
+        FundTransaction failed = fundPostingService.confirmUnknownFailed(form.getTransactionId(),
+                form.getTransactionVersion(), form.getReason().strip());
+        PaymentOrder saved = this.bumpPaymentVersion(payment);
+        PersonnelPayoutSource updatedSource = personnelPayoutSupport.bumpVersion(payoutType, source);
+        List<com.muzhi.minierp.model.finance.PersonnelPayoutItemSnapshot> items =
+                this.personnelItemSnapshots(payoutType, source.getPayoutId());
+        PersonnelPayoutSnapshot before = personnelPayoutSupport.snapshot(source, items);
+        PersonnelPayoutSnapshot after = personnelPayoutSupport.snapshot(updatedSource, items);
+        after.setPaymentOrderId(saved.getId());
+        after.setPaymentNumber(saved.getPaymentNumber());
+        after.setTransactionId(failed.getId());
+        after.setExecutionId(failed.getSourceId());
+        after.setReason(form.getReason().strip());
+        after.setPaymentState(PersonnelEnum.PaymentState.PENDING.getCode());
+        personnelPayoutChangeService.append(payoutType, source.getPayoutMonth(), source.getPayeeId(),
+                source.getPayoutId(), updatedSource.getVersion(), PersonnelEnum.Action.CONFIRM_FAILED.getCode(),
+                before, after, form.getRequestId(), hash);
+        PaymentOrderVO view = this.buildDetailView(saved.getId());
+        view.setLatestExecutionId(failed.getSourceId());
+        view.setLatestTransactionId(failed.getId());
+        return view;
+    }
+
+    private void validatePersonnelPayment(PaymentOrder payment, PersonnelPayoutSource source, Long paymentId,
+            Integer expectedVersion, Integer sourceVersion, BigDecimal formAmount, Long accountId,
+            boolean allowUnknown) {
+        boolean matches = Objects.equals(payment.getSourceType(), source.getPayoutType())
+                && Objects.equals(payment.getSourceId(), source.getPayoutId());
+        Assert.isTrue(!matches, "finance.payout.snapshot-mismatch", "付款单来源与发放单不一致");
+        Assert.isTrue(!Objects.equals(payment.getVersion(), expectedVersion),
+                "purchase.payment.version-conflict", "付款单已更新，请重新读取后确认。");
+        Assert.isTrue(!PurchaseEnum.PaymentStatus.ACTIVE.getCode().equals(payment.getStatus()),
+                "purchase.payment.not-active", "只有有效的付款单可以执行支付");
+        Assert.isTrue(!PersonnelEnum.Status.APPROVED.getCode().equals(source.getStatus()),
+                "finance.payout.not-approved", "来源发放单尚未复核通过");
+        boolean sourceVersionConflict = sourceVersion == null
+                || !Objects.equals(source.getVersion(), sourceVersion);
+        Assert.isTrue(sourceVersionConflict, "finance.payout.source-version-conflict",
+                "来源发放单已更新，请重新读取后确认");
+        boolean snapshotConsistent = Objects.equals(payment.getPayeeId(), source.getPayeeId())
+                && Objects.equals(payment.getPayeeName(), source.getPayeeName())
+                && Objects.equals(payment.getAccountName(), source.getAccountName())
+                && Objects.equals(payment.getBankName(), source.getBankName())
+                && Objects.equals(payment.getAccountNo(), source.getAccountNo())
+                && payment.getAmount() != null && source.getAmount() != null
+                && payment.getAmount().compareTo(source.getAmount()) == 0
+                && payment.getAmount().signum() > 0
+                && StringUtils.isNotBlank(payment.getAccountName())
+                && StringUtils.isNotBlank(payment.getBankName())
+                && StringUtils.isNotBlank(payment.getAccountNo());
+        Assert.isTrue(!snapshotConsistent, "finance.payout.snapshot-mismatch",
+                "付款单收款对象、收款资料或金额与来源发放单不一致，不能支付");
+        if (accountId != null) {
+            Assert.isTrue(accountId <= 0, "finance.fund.account-required", "请选择公司账户");
+        }
+        if (formAmount != null) {
+            boolean fullAmount = formAmount.compareTo(payment.getAmount()) == 0
+                    && formAmount.compareTo(source.getAmount()) == 0 && formAmount.signum() > 0;
+            Assert.isTrue(!fullAmount, "finance.payout.full-payment-required",
+                    "工资及佣金只允许按整单全额一次支付");
+        }
+        PaymentNetStats stat = this.personnelNetStats(payment.getId());
+        boolean unknown = stat != null && stat.getUnknownCount() != null && stat.getUnknownCount() > 0;
+        if (allowUnknown) {
+            Assert.isTrue(!unknown, "finance.payout.unknown-required", "不存在待核实的银行原交易");
+        } else {
+            Assert.isTrue(unknown, "purchase.payment.unknown-pending",
+                    "存在银行结果待核对记录，请先核实原交易结果");
+        }
+        boolean hasPaid = stat != null && stat.getNetPaidAmount() != null && stat.getNetPaidAmount().signum() > 0;
+        if (!allowUnknown) {
+            Assert.isTrue(hasPaid, "finance.payout.already-paid", "该发放单已有有效实付记录，不能重复支付");
+        }
+    }
+
+    private PaymentNetStats personnelNetStats(Long paymentId) {
+        List<PaymentNetStats> rows = super.baseMapper.selectNetStats(List.of(paymentId));
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private BigDecimal personnelNetPaid(Long paymentId) {
+        PaymentNetStats stat = this.personnelNetStats(paymentId);
+        return stat == null || stat.getNetPaidAmount() == null ? BigDecimal.ZERO : stat.getNetPaidAmount();
+    }
+
+    private FundTransaction verifyPersonnelUnknownTransaction(Long transactionId, Integer transactionVersion,
+            PaymentOrder payment, String payoutType) {
+        Assert.isTrue(transactionId == null || transactionId <= 0, "finance.fund.transaction-required",
+                "请指定待核对记录");
+        FundTransaction txn = fundTransactionMapper.selectById(transactionId);
+        Assert.isNull(txn, "finance.fund.transaction-not-found", "资金记录不存在或已删除");
+        boolean belongs = payoutType.equals(txn.getTransactionType())
+                && Objects.equals(txn.getSourceDetailId(), payment.getId())
+                && Objects.equals(txn.getSourceNumber(), payment.getPaymentNumber())
+                && txn.getOrderId() == null;
+        Assert.isTrue(!belongs, "purchase.payment.transaction-mismatch", "资金记录不属于当前发放付款单");
+        boolean notUnknown = !FinanceEnum.TransactionStatus.UNKNOWN.getCode().equals(txn.getStatus());
+        Assert.isTrue(notUnknown, "finance.fund.status-not-unknown", "只有结果待核对记录可以确认结果");
+        Assert.isTrue(!Objects.equals(txn.getVersion(), transactionVersion),
+                "finance.fund.version-conflict", "资金记录已更新，请重新读取后确认");
+        boolean amountMismatch = txn.getAmount() == null
+                || txn.getAmount().abs().compareTo(payment.getAmount()) != 0;
+        Assert.isTrue(amountMismatch, "finance.payout.full-payment-required",
+                "工资及佣金只允许按整单全额一次支付");
+        return txn;
+    }
+
+    private void verifyPersonnelTransaction(FundTransaction transaction, PaymentOrder payment, String payoutType,
+            long executionId, Long accountId, BigDecimal positiveAmount, FinanceEnum.TransactionStatus status) {
+        boolean invalid = transaction == null
+                || !payoutType.equals(transaction.getTransactionType())
+                || !status.getCode().equals(transaction.getStatus())
+                || transaction.getOrderId() != null
+                || !Objects.equals(transaction.getSourceId(), executionId)
+                || !Objects.equals(transaction.getSourceDetailId(), payment.getId())
+                || !Objects.equals(transaction.getSourceNumber(), payment.getPaymentNumber())
+                || !Objects.equals(transaction.getCounterparty(), payment.getPayeeName())
+                || accountId == null || !Objects.equals(transaction.getAccountId(), accountId);
+        if (!invalid) {
+            BigDecimal signed = transaction.getAmount();
+            if (signed == null || signed.abs().compareTo(positiveAmount) != 0) {
+                invalid = true;
+            } else if (status == FinanceEnum.TransactionStatus.POSTED && signed.signum() >= 0) {
+                invalid = true;
+            } else if (status == FinanceEnum.TransactionStatus.UNKNOWN && signed.signum() >= 0) {
+                invalid = true;
+            }
+        }
+        if (invalid) {
+            throw new BusinessException("finance.payout.transaction-mismatch",
+                    "工资或佣金资金记录与付款单不一致，操作已回滚");
+        }
+    }
+
+    private List<com.muzhi.minierp.model.finance.PersonnelPayoutItemSnapshot> personnelItemSnapshots(
+            String payoutType, Long payoutId) {
+        if (PersonnelEnum.PayoutType.PAYROLL.getCode().equals(payoutType)) {
+            return personnelPayoutSupport.payrollItemSnapshots(payoutId);
+        }
+        return personnelPayoutSupport.commissionItems(payoutId);
+    }
+
+    private PaymentOrderVO replayPersonnelChange(PersonnelPayoutChange existing, Long paymentId) {
+        PaymentOrderVO view = this.buildDetailView(paymentId);
+        if (existing.getAfterData() != null) {
+            view.setLatestExecutionId(existing.getAfterData().getExecutionId());
+            view.setLatestTransactionId(existing.getAfterData().getTransactionId());
+        }
+        return view;
+    }
+
+    private IPage<PurchaseChangeVO> listPersonnelPaymentChanges(PaymentOrder payment, Integer pageNum,
+            Integer pageSize) {
+        String payoutType = payment.getSourceType();
+        List<PersonnelPayoutChange> records = personnelPayoutChangeService.listByPayout(payoutType,
+                payment.getSourceId());
+        int from = Math.min((pageNum - 1) * pageSize, records.size());
+        int to = Math.min(from + pageSize, records.size());
+        List<Long> userIds = new ArrayList<>();
+        for (PersonnelPayoutChange record : records) {
+            if (record.getCreateUser() != null) {
+                userIds.add(record.getCreateUser());
+            }
+        }
+        Map<Long, String> names = support.userNames(userIds);
+        List<PurchaseChangeVO> views = new ArrayList<>();
+        for (PersonnelPayoutChange record : records.subList(from, to)) {
+            PurchaseChangeVO view = new PurchaseChangeVO();
+            view.setId(record.getId());
+            view.setGmtCreate(record.getGmtCreate());
+            view.setCreateUser(record.getCreateUser());
+            view.setTargetType(payoutType);
+            view.setTargetId(payment.getSourceId());
+            view.setTargetVersion(record.getPayoutVersion());
+            view.setAction(record.getAction());
+            view.setOperatorRoleCode(record.getOperatorRoleCode());
+            view.setRecordType(payoutType);
+            view.setRequestId(record.getRequestId());
+            view.setBeforeData(this.toPurchaseSnapshot(record.getBeforeData()));
+            view.setAfterData(this.toPurchaseSnapshot(record.getAfterData()));
+            view.setOperatorName(record.getCreateUser() == null
+                    ? FinanceEnum.SYSTEM_ROLE_CODE : names.get(record.getCreateUser()));
+            views.add(view);
+        }
+        Page<PurchaseChangeVO> result = new Page<>(pageNum, pageSize, records.size());
+        result.setRecords(views);
+        return result;
+    }
+
+    private PurchaseChangeSnapshot toPurchaseSnapshot(PersonnelPayoutSnapshot snapshot) {
+        if (snapshot == null) {
+            return null;
+        }
+        PurchaseChangeSnapshot target = new PurchaseChangeSnapshot();
+        target.setId(snapshot.getPayoutId());
+        target.setVersion(snapshot.getPayoutVersion());
+        target.setStatus(snapshot.getPaymentState() == null ? snapshot.getStatus() : snapshot.getPaymentState());
+        target.setDocumentNumber(snapshot.getDocumentNumber() == null
+                ? snapshot.getPaymentNumber() : snapshot.getDocumentNumber());
+        target.setSourceType(snapshot.getPayoutType());
+        target.setTotalAmount(snapshot.getAmount());
+        if (PersonnelEnum.PaymentState.PAID.getCode().equals(snapshot.getPaymentState())) {
+            target.setPaidAmount(snapshot.getAmount());
+            target.setRemainingAmount(BigDecimal.ZERO);
+        }
+        target.setCounterpartyId(snapshot.getPayeeId());
+        target.setCounterpartyName(snapshot.getPayeeName());
+        target.setAccountName(snapshot.getAccountName());
+        target.setBankName(snapshot.getBankName());
+        target.setAccountNo(snapshot.getAccountNo());
+        String reason = snapshot.getReason() != null ? snapshot.getReason()
+                : (snapshot.getRejectReason() != null ? snapshot.getRejectReason()
+                : (snapshot.getSupplementReason() != null ? snapshot.getSupplementReason()
+                : snapshot.getFailureMessage()));
+        target.setReason(reason);
+        target.setExecutionId(snapshot.getExecutionId());
+        target.setFundTransactionId(snapshot.getTransactionId());
+        if (snapshot.getAmount() != null && snapshot.getExecutionId() != null) {
+            target.setActionAmount(snapshot.getAmount());
+        }
+        return target;
+    }
+
+    private boolean isCompensationSource(String sourceType) {
+        return PaymentEnum.SourceType.COMPENSATION.getCode().equals(sourceType);
+    }
+
+    private String hashCompensation(String action, PaymentOrderExecuteVO form) {
+        return PurchaseSubmissionHash.hash(Arrays.asList(
+                action, form.getPaymentId(), form.getVersion(), form.getSourceVersion(),
+                form.getAccountId(), PurchaseSubmissionHash.amount(form.getAmount()),
+                PurchaseSubmissionHash.instant(form.getOccurredAt()),
+                StringUtils.trimToNull(form.getReason()), StringUtils.trimToNull(form.getRemark()),
+                form.getAttachmentIds(), form.getTransactionId(), form.getTransactionVersion()
+        ));
+    }
+
+    private PaymentOrderVO executeCompensationPayment(PaymentOrderExecuteVO form, PaymentOrder snapshot) {
+        String hash = this.hashCompensation("EXECUTE_COMPENSATION", form);
+        SalesOrderProblemChange existing = salesOrderProblemChangeService.lockAndCheckRequest(
+                form.getRequestId(), hash);
+        if (existing != null) {
+            return this.replayCompensationChange(existing, form.getPaymentId());
+        }
+
+        ProblemOrderLockContext ctx = salesOrderProblemService.lockProblemChain(snapshot.getSourceId());
+        PaymentOrder payment = this.requireCompensationPayment(ctx, form.getPaymentId(), form.getVersion(),
+                form.getSourceVersion(), true);
+        this.validateCompensationExecutable(ctx, payment, form.getAmount());
+
+        SalesOrderProblem problem = ctx.getProblem();
+        SalesOrderProblemRevision confirmed = ctx.getConfirmedRevision();
+        BigDecimal beforePaymentPaid = ctx.netPaidOf(payment.getId());
+        BigDecimal beforeProblemPaid = ctx.totalNetPaid();
+        long executionId = IdWorker.getId();
+
+        PaymentPosting posting = new PaymentPosting();
+        posting.setSourceId(executionId);
+        posting.setSourceNumber(payment.getPaymentNumber());
+        posting.setSourceDetailId(payment.getId());
+        posting.setOrderId(problem.getOrderId());
+        posting.setCounterparty(payment.getPayeeName());
+        posting.setAccountId(form.getAccountId());
+        posting.setAmount(form.getAmount());
+        posting.setOccurredAt(form.getOccurredAt());
+        posting.setRemark(StringUtils.trimToNull(form.getRemark()));
+        posting.setAttachmentIds(form.getAttachmentIds());
+        FundTransaction posted = fundPostingService.postPayment(posting);
+
+        PaymentOrder savedPayment = this.bumpPaymentVersion(payment);
+        SalesOrderProblem savedProblem = salesOrderProblemService.bumpProblemVersion(problem);
+        ProblemChangeSnapshot before = this.compensationSnapshot(problem, confirmed, payment,
+                beforePaymentPaid, beforeProblemPaid);
+        ProblemChangeSnapshot after = this.compensationSnapshot(savedProblem, confirmed, savedPayment,
+                beforePaymentPaid.add(form.getAmount()), beforeProblemPaid.add(form.getAmount()));
+        after.setActionAmount(form.getAmount().setScale(2, RoundingMode.HALF_UP));
+        after.setCompanyAccountId(form.getAccountId());
+        after.setOccurredAt(posted.getOccurredAt());
+        after.setExecutionId(executionId);
+        after.setFundTransactionId(posted.getId());
+        after.setRemark(StringUtils.trimToNull(form.getRemark()));
+        salesOrderProblemChangeService.append(savedProblem.getId(), savedProblem.getVersion(),
+                confirmed.getId(), ProblemEnum.ChangeAction.EXECUTE_PAYMENT, before, after,
+                form.getRequestId(), hash);
+
+        PaymentOrderVO view = this.buildDetailView(savedPayment.getId());
+        view.setLatestExecutionId(executionId);
+        view.setLatestTransactionId(posted.getId());
+        return view;
+    }
+
+    private PaymentOrderVO recordUnknownCompensationPayment(PaymentOrderExecuteVO form, PaymentOrder snapshot) {
+        String hash = this.hashCompensation("RECORD_UNKNOWN_COMPENSATION", form);
+        SalesOrderProblemChange existing = salesOrderProblemChangeService.lockAndCheckRequest(
+                form.getRequestId(), hash);
+        if (existing != null) {
+            return this.replayCompensationChange(existing, form.getPaymentId());
+        }
+
+        ProblemOrderLockContext ctx = salesOrderProblemService.lockProblemChain(snapshot.getSourceId());
+        PaymentOrder payment = this.requireCompensationPayment(ctx, form.getPaymentId(), form.getVersion(),
+                form.getSourceVersion(), true);
+        this.validateCompensationExecutable(ctx, payment, form.getAmount());
+
+        SalesOrderProblem problem = ctx.getProblem();
+        SalesOrderProblemRevision confirmed = ctx.getConfirmedRevision();
+        BigDecimal beforePaymentPaid = ctx.netPaidOf(payment.getId());
+        BigDecimal beforeProblemPaid = ctx.totalNetPaid();
+        long executionId = IdWorker.getId();
+
+        UnknownPaymentPosting posting = new UnknownPaymentPosting();
+        posting.setTransactionType(FinanceEnum.TransactionType.PAYMENT.getCode());
+        posting.setSourceId(executionId);
+        posting.setSourceNumber(payment.getPaymentNumber());
+        posting.setSourceDetailId(payment.getId());
+        posting.setOrderId(problem.getOrderId());
+        posting.setCounterparty(payment.getPayeeName());
+        posting.setAccountId(form.getAccountId());
+        posting.setAmount(form.getAmount());
+        posting.setOccurredAt(form.getOccurredAt());
+        posting.setReason(form.getReason().strip());
+        posting.setRemark(StringUtils.trimToNull(form.getRemark()));
+        posting.setAttachmentIds(form.getAttachmentIds());
+        FundTransaction unknown = fundPostingService.recordUnknown(posting);
+
+        PaymentOrder savedPayment = this.bumpPaymentVersion(payment);
+        SalesOrderProblem savedProblem = salesOrderProblemService.bumpProblemVersion(problem);
+        ProblemChangeSnapshot before = this.compensationSnapshot(problem, confirmed, payment,
+                beforePaymentPaid, beforeProblemPaid);
+        ProblemChangeSnapshot after = this.compensationSnapshot(savedProblem, confirmed, savedPayment,
+                beforePaymentPaid, beforeProblemPaid);
+        after.setActionAmount(form.getAmount().setScale(2, RoundingMode.HALF_UP));
+        after.setCompanyAccountId(form.getAccountId());
+        after.setOccurredAt(unknown.getOccurredAt());
+        after.setExecutionId(executionId);
+        after.setFundTransactionId(unknown.getId());
+        after.setReason(form.getReason().strip());
+        after.setRemark(StringUtils.trimToNull(form.getRemark()));
+        salesOrderProblemChangeService.append(savedProblem.getId(), savedProblem.getVersion(),
+                confirmed.getId(), ProblemEnum.ChangeAction.RECORD_UNKNOWN, before, after,
+                form.getRequestId(), hash);
+
+        PaymentOrderVO view = this.buildDetailView(savedPayment.getId());
+        view.setLatestExecutionId(executionId);
+        view.setLatestTransactionId(unknown.getId());
+        return view;
+    }
+
+    private PaymentOrderVO confirmUnknownSuccessCompensation(PaymentOrderExecuteVO form, PaymentOrder snapshot) {
+        String hash = form.getRequestId() == null ? null : this.hashCompensation("CONFIRM_SUCCESS_COMPENSATION", form);
+        SalesOrderProblemChange existing = salesOrderProblemChangeService.lockAndCheckRequest(
+                form.getRequestId(), hash);
+        if (existing != null) {
+            return this.replayCompensationChange(existing, form.getPaymentId());
+        }
+
+        ProblemOrderLockContext ctx = salesOrderProblemService.lockProblemChain(snapshot.getSourceId());
+        PaymentOrder payment = this.requireCompensationPayment(ctx, form.getPaymentId(), form.getVersion(),
+                form.getSourceVersion(), true);
+        SalesOrderProblem problem = ctx.getProblem();
+        SalesOrderProblemRevision confirmed = ctx.getConfirmedRevision();
+        Assert.isNull(confirmed, "order.problem.not-confirmed", "来源问题单尚未完成财务确认");
+        Assert.isTrue(ctx.getDraftRevision() != null, "order.problem.change-pending",
+                "来源问题单存在待确认财务变更，变更确认前不能确认付款");
+        boolean processing = ProblemEnum.Status.PROCESSING.getCode().equals(problem.getStatus());
+        Assert.isTrue(!processing, "order.problem.not-processing", "只有处理中的问题单可以确认原赔付交易成功");
+
+        FundTransaction targetTxn = this.verifyPaymentTransaction(payment, form.getTransactionId());
+        Assert.isTrue(!Objects.equals(targetTxn.getOrderId(), problem.getOrderId()),
+                "purchase.payment.transaction-mismatch", "资金记录不属于当前赔付付款单");
+        BigDecimal txnAmount = targetTxn.getAmount().abs();
+        BigDecimal beforePaymentPaid = ctx.netPaidOf(payment.getId());
+        BigDecimal beforeProblemPaid = ctx.totalNetPaid();
+        BigDecimal paymentRemaining = payment.getAmount().subtract(beforePaymentPaid);
+        Assert.isTrue(txnAmount.compareTo(paymentRemaining) > 0, "order.problem.payment-exceeds-order",
+                "本次确认实付金额超过本付款单剩余可付金额 {0}", paymentRemaining.setScale(2, RoundingMode.HALF_UP));
+        BigDecimal problemRemaining = confirmed.getCompensationAmount().subtract(beforeProblemPaid);
+        Assert.isTrue(txnAmount.compareTo(problemRemaining) > 0, "order.problem.payment-exceeds-confirmed",
+                "本次确认实付金额超过问题单剩余待付赔付金额 {0}", problemRemaining.setScale(2, RoundingMode.HALF_UP));
+        this.verifyCompensationSourceCap(problem, confirmed, beforeProblemPaid.add(txnAmount));
+
+        boolean hasNewAttachments = form.getAttachmentIds() != null && !form.getAttachmentIds().isEmpty();
+        boolean hasExistingAttachments = fundTransactionAttachmentService.listByTransaction(targetTxn.getId())
+                .stream()
+                .anyMatch(file -> file != null && file.getFileSize() != null && file.getFileSize() > 0);
+        Assert.isTrue(!hasNewAttachments && !hasExistingAttachments,
+                "finance.fund.attachments-required", "确认原交易成功前必须已有或补充有效的银行支付回单");
+
+        FundTransaction posted = fundPostingService.confirmUnknownSuccess(form.getTransactionId(),
+                form.getTransactionVersion());
+        if (hasNewAttachments) {
+            fundTransactionAttachmentService.append(posted.getId(), form.getAttachmentIds());
+        }
+
+        PaymentOrder savedPayment = this.bumpPaymentVersion(payment);
+        SalesOrderProblem savedProblem = salesOrderProblemService.bumpProblemVersion(problem);
+        ProblemChangeSnapshot before = this.compensationSnapshot(problem, confirmed, payment,
+                beforePaymentPaid, beforeProblemPaid);
+        ProblemChangeSnapshot after = this.compensationSnapshot(savedProblem, confirmed, savedPayment,
+                beforePaymentPaid.add(txnAmount), beforeProblemPaid.add(txnAmount));
+        after.setActionAmount(txnAmount.setScale(2, RoundingMode.HALF_UP));
+        after.setCompanyAccountId(posted.getAccountId());
+        after.setOccurredAt(posted.getOccurredAt());
+        after.setExecutionId(posted.getSourceId());
+        after.setFundTransactionId(posted.getId());
+        salesOrderProblemChangeService.append(savedProblem.getId(), savedProblem.getVersion(),
+                confirmed.getId(), ProblemEnum.ChangeAction.CONFIRM_SUCCESS, before, after,
+                form.getRequestId(), hash);
+
+        PaymentOrderVO view = this.buildDetailView(savedPayment.getId());
+        view.setLatestExecutionId(posted.getSourceId());
+        view.setLatestTransactionId(posted.getId());
+        return view;
+    }
+
+    private PaymentOrderVO confirmUnknownFailedCompensation(PaymentOrderExecuteVO form, PaymentOrder snapshot) {
+        String hash = form.getRequestId() == null ? null : this.hashCompensation("CONFIRM_FAILED_COMPENSATION", form);
+        SalesOrderProblemChange existing = salesOrderProblemChangeService.lockAndCheckRequest(
+                form.getRequestId(), hash);
+        if (existing != null) {
+            return this.replayCompensationChange(existing, form.getPaymentId());
+        }
+
+        ProblemOrderLockContext ctx = salesOrderProblemService.lockProblemChain(snapshot.getSourceId());
+        PaymentOrder payment = this.requireCompensationPayment(ctx, form.getPaymentId(), form.getVersion(),
+                form.getSourceVersion(), false);
+        SalesOrderProblem problem = ctx.getProblem();
+        SalesOrderProblemRevision confirmed = ctx.getConfirmedRevision();
+        FundTransaction targetTxn = this.verifyPaymentTransaction(payment, form.getTransactionId());
+        Assert.isTrue(!Objects.equals(targetTxn.getOrderId(), problem.getOrderId()),
+                "purchase.payment.transaction-mismatch", "资金记录不属于当前赔付付款单");
+
+        BigDecimal beforePaymentPaid = ctx.netPaidOf(payment.getId());
+        BigDecimal beforeProblemPaid = ctx.totalNetPaid();
+        FundTransaction failed = fundPostingService.confirmUnknownFailed(form.getTransactionId(),
+                form.getTransactionVersion(), form.getReason().strip());
+
+        PaymentOrder savedPayment = this.bumpPaymentVersion(payment);
+        SalesOrderProblem savedProblem = salesOrderProblemService.bumpProblemVersion(problem);
+        ProblemChangeSnapshot before = this.compensationSnapshot(problem, confirmed, payment,
+                beforePaymentPaid, beforeProblemPaid);
+        ProblemChangeSnapshot after = this.compensationSnapshot(savedProblem, confirmed, savedPayment,
+                beforePaymentPaid, beforeProblemPaid);
+        after.setExecutionId(failed.getSourceId());
+        after.setFundTransactionId(failed.getId());
+        after.setReason(form.getReason().strip());
+        salesOrderProblemChangeService.append(savedProblem.getId(), savedProblem.getVersion(),
+                confirmed == null ? null : confirmed.getId(), ProblemEnum.ChangeAction.CONFIRM_FAILED,
+                before, after, form.getRequestId(), hash);
+
+        PaymentOrderVO view = this.buildDetailView(savedPayment.getId());
+        view.setLatestExecutionId(failed.getSourceId());
+        view.setLatestTransactionId(failed.getId());
+        return view;
+    }
+
+    private PaymentOrder requireCompensationPayment(ProblemOrderLockContext ctx, Long paymentId,
+            Integer expectedVersion, Integer sourceVersion, boolean requireActive) {
+        PaymentOrder target = null;
+        for (PaymentOrder candidate : ctx.getPayments()) {
+            if (paymentId.equals(candidate.getId())) {
+                target = candidate;
+                break;
+            }
+        }
+        Assert.isNull(target, "purchase.payment.not-found", "付款单不存在");
+        boolean versionConflict = !Objects.equals(target.getVersion(), expectedVersion);
+        Assert.isTrue(versionConflict, "purchase.payment.version-conflict", "付款单已更新，请重新读取后确认。");
+        if (sourceVersion != null) {
+            boolean sourceConflict = !Objects.equals(ctx.getProblem().getVersion(), sourceVersion);
+            Assert.isTrue(sourceConflict, "order.problem.version-conflict", "问题单已更新，请刷新后确认");
+        }
+        if (requireActive) {
+            boolean active = PurchaseEnum.PaymentStatus.ACTIVE.getCode().equals(target.getStatus());
+            Assert.isTrue(!active, "purchase.payment.not-active", "只有有效的付款单可以执行支付");
+        }
+        return target;
+    }
+
+    private void validateCompensationExecutable(ProblemOrderLockContext ctx, PaymentOrder payment, BigDecimal amount) {
+        SalesOrderProblem problem = ctx.getProblem();
+        SalesOrderProblemRevision confirmed = ctx.getConfirmedRevision();
+        boolean processing = ProblemEnum.Status.PROCESSING.getCode().equals(problem.getStatus());
+        Assert.isTrue(!processing, "order.problem.not-processing", "只有处理中的问题单可以执行赔付支付");
+        Assert.isNull(confirmed, "order.problem.not-confirmed", "来源问题单尚未完成财务确认");
+        Assert.isTrue(ctx.getDraftRevision() != null, "order.problem.change-pending",
+                "来源问题单存在待确认财务变更，变更确认前暂停执行付款");
+        boolean needComp = confirmed.getCompensationAmount() != null
+                && confirmed.getCompensationAmount().signum() > 0;
+        Assert.isTrue(!needComp, "order.problem.no-compensation", "来源问题单已确认为无需赔付");
+        Assert.isTrue(ctx.hasAnyUnknownPayment(), "purchase.payment.unknown-pending",
+                "存在银行结果待核对记录，请先核实原交易结果");
+        boolean missingSnapshot = StringUtils.isBlank(payment.getPayeeName())
+                || StringUtils.isBlank(payment.getAccountName())
+                || StringUtils.isBlank(payment.getBankName())
+                || StringUtils.isBlank(payment.getAccountNo());
+        Assert.isTrue(missingSnapshot, "order.problem.payee-snapshot-invalid", "赔付付款单收款资料快照不完整");
+
+        BigDecimal paymentPaid = ctx.netPaidOf(payment.getId());
+        BigDecimal paymentRemaining = payment.getAmount().subtract(paymentPaid);
+        boolean exceedsPayment = amount.compareTo(paymentRemaining) > 0;
+        Assert.isTrue(exceedsPayment, "order.problem.payment-exceeds-order",
+                "本次实付金额超过本付款单剩余可付金额 {0}", paymentRemaining.setScale(2, RoundingMode.HALF_UP));
+
+        BigDecimal problemRemaining = ctx.remainingCompensationAmount();
+        boolean exceedsProblem = amount.compareTo(problemRemaining) > 0;
+        Assert.isTrue(exceedsProblem, "order.problem.payment-exceeds-confirmed",
+                "本次实付金额超过问题单剩余待付赔付金额 {0}", problemRemaining.setScale(2, RoundingMode.HALF_UP));
+        this.verifyCompensationSourceCap(problem, confirmed,
+                ctx.totalNetPaid().add(ctx.totalUnknownAmount()).add(amount));
+    }
+
+    private void verifyCompensationSourceCap(SalesOrderProblem problem, SalesOrderProblemRevision confirmed,
+            BigDecimal projectedPaid) {
+        List<SalesOrderProblemLossItem> items = salesOrderProblemLossItemService.listByRevision(confirmed.getId());
+        List<SalesOrderProblemLossItemVO> itemViews = BeanConvertUtils.mapList(items, SalesOrderProblemLossItemVO.class);
+        BigDecimal maxCompensable = salesOrderProblemLossItemService.calculateMaxCompensableAmount(
+                problem.getOrderId(), problem.getId(), itemViews);
+        boolean exceedsCompensable = projectedPaid.compareTo(maxCompensable) > 0;
+        Assert.isTrue(exceedsCompensable, "order.problem.compensation-exceeds-compensable",
+                "确认赔付或占用总额超过同源剩余可赔付额度 {0}，已支付或已占用的同源费用不能重复赔付",
+                maxCompensable.setScale(2, RoundingMode.HALF_UP));
+    }
+
+    private ProblemChangeSnapshot compensationSnapshot(SalesOrderProblem problem, SalesOrderProblemRevision confirmed,
+            PaymentOrder payment, BigDecimal paymentNetPaid, BigDecimal problemNetPaid) {
+        ProblemChangeSnapshot snap = new ProblemChangeSnapshot();
+        snap.setProblemId(problem.getId());
+        snap.setProblemNumber(problem.getProblemNumber());
+        snap.setOrderId(problem.getOrderId());
+        snap.setVersion(problem.getVersion());
+        snap.setStatus(problem.getStatus());
+        if (confirmed != null) {
+            snap.setRevisionId(confirmed.getId());
+            snap.setRevisionStatus(confirmed.getStatus());
+            snap.setCompensationAmount(confirmed.getCompensationAmount().setScale(2, RoundingMode.HALF_UP));
+        }
+        snap.setPaymentOrderId(payment.getId());
+        snap.setPaymentNumber(payment.getPaymentNumber());
+        snap.setPaymentVersion(payment.getVersion());
+        snap.setPaymentAmount(payment.getAmount().setScale(2, RoundingMode.HALF_UP));
+        snap.setPaymentNetPaid(paymentNetPaid.setScale(2, RoundingMode.HALF_UP));
+        snap.setProblemNetPaid(problemNetPaid.setScale(2, RoundingMode.HALF_UP));
+        snap.setPayeeName(payment.getPayeeName());
+        snap.setAccountName(payment.getAccountName());
+        snap.setBankName(payment.getBankName());
+        snap.setAccountNo(payment.getAccountNo());
+        return snap;
+    }
+
+    private PaymentOrderVO replayCompensationChange(SalesOrderProblemChange existing, Long paymentId) {
+        PaymentOrderVO view = this.buildDetailView(paymentId);
+        if (existing.getAfterData() != null) {
+            view.setLatestExecutionId(existing.getAfterData().getExecutionId());
+            view.setLatestTransactionId(existing.getAfterData().getFundTransactionId());
+        }
+        return view;
+    }
+
+    private IPage<PurchaseChangeVO> listCompensationPaymentChanges(PaymentOrder payment, Integer pageNum,
+            Integer pageSize) {
+        IPage<SalesOrderProblemChange> page = salesOrderProblemChangeService.listByPayment(
+                payment.getSourceId(), payment.getId(), pageNum, pageSize);
+        List<Long> userIds = new ArrayList<>();
+        for (SalesOrderProblemChange record : page.getRecords()) {
+            if (record.getCreateUser() != null) {
+                userIds.add(record.getCreateUser());
+            }
+        }
+        Map<Long, String> names = support.userNames(userIds);
+        List<PurchaseChangeVO> views = new ArrayList<>();
+        for (SalesOrderProblemChange record : page.getRecords()) {
+            PurchaseChangeVO view = new PurchaseChangeVO();
+            view.setId(record.getId());
+            view.setGmtCreate(record.getGmtCreate());
+            view.setCreateUser(record.getCreateUser());
+            view.setTargetType(PaymentEnum.SourceType.COMPENSATION.getCode());
+            view.setTargetId(payment.getId());
+            view.setTargetVersion(record.getProblemVersion());
+            view.setAction(record.getAction());
+            view.setOperatorRoleCode(record.getOperatorRoleCode());
+            view.setRecordType(PaymentEnum.SourceType.COMPENSATION.getCode());
+            view.setRequestId(record.getRequestId());
+            view.setBeforeData(this.toPurchaseSnapshot(record.getBeforeData()));
+            view.setAfterData(this.toPurchaseSnapshot(record.getAfterData()));
+            view.setOperatorName(names.get(record.getCreateUser()));
+            views.add(view);
+        }
+        Page<PurchaseChangeVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        result.setRecords(views);
+        return result;
+    }
+
+    private PurchaseChangeSnapshot toPurchaseSnapshot(ProblemChangeSnapshot snapshot) {
+        if (snapshot == null) {
+            return null;
+        }
+        PurchaseChangeSnapshot target = new PurchaseChangeSnapshot();
+        target.setId(snapshot.getPaymentOrderId() != null ? snapshot.getPaymentOrderId() : snapshot.getProblemId());
+        target.setVersion(snapshot.getPaymentVersion() != null ? snapshot.getPaymentVersion() : snapshot.getVersion());
+        target.setStatus(snapshot.getStatus());
+        target.setDocumentNumber(snapshot.getPaymentNumber() != null
+                ? snapshot.getPaymentNumber() : snapshot.getProblemNumber());
+        target.setSourceType(PaymentEnum.SourceType.COMPENSATION.getCode());
+        target.setRevisionId(snapshot.getRevisionId());
+        target.setTotalAmount(snapshot.getPaymentAmount() != null
+                ? snapshot.getPaymentAmount() : snapshot.getCompensationAmount());
+        target.setPaidAmount(snapshot.getPaymentNetPaid() != null
+                ? snapshot.getPaymentNetPaid() : snapshot.getProblemNetPaid());
+        if (target.getTotalAmount() != null && target.getPaidAmount() != null) {
+            BigDecimal rem = target.getTotalAmount().subtract(target.getPaidAmount());
+            target.setRemainingAmount(rem.signum() < 0 ? BigDecimal.ZERO : rem);
+        }
+        target.setActionAmount(snapshot.getActionAmount());
+        target.setCounterpartyName(snapshot.getPayeeName());
+        target.setAccountName(snapshot.getAccountName());
+        target.setBankName(snapshot.getBankName());
+        target.setAccountNo(snapshot.getAccountNo());
+        target.setCompanyAccountId(snapshot.getCompanyAccountId());
+        target.setOccurredAt(snapshot.getOccurredAt());
+        target.setExecutionId(snapshot.getExecutionId());
+        target.setFundTransactionId(snapshot.getFundTransactionId());
+        target.setReason(snapshot.getReason());
+        target.setRemark(snapshot.getRemark());
+        return target;
+    }
+
 }

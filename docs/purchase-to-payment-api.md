@@ -2,7 +2,7 @@
 
 业务规则以设计仓库的[开发落地执行方案（F2 C1～C4）](../../../Design/mini-erp-design/docs/decisions/delivery-plan.md)、[采购与供应商主需求](../../../Design/mini-erp-design/docs/requirements/purchasing-management/purchase-supplier-management-plan.md)、[供应商档案](../../../Design/mini-erp-design/docs/requirements/purchasing-management/suppliers.md)、[采购单、审批与取消](../../../Design/mini-erp-design/docs/requirements/purchasing-management/purchase-orders.md)、[收货验收、核票与采购完成](../../../Design/mini-erp-design/docs/requirements/purchasing-management/purchase-fulfillment.md)、[采购报销](../../../Design/mini-erp-design/docs/requirements/finance-management/purchase-reimbursements.md)及[付款管理与供应商应付](../../../Design/mini-erp-design/docs/requirements/finance-management/payments.md)为准；存储与事务约束见[F2 采购至付款存储约定](purchase-storage.md)，公司资金记账复用[F1 公司资金接口联调](company-funds-api.md)。
 
-本阶段基于 `docs/sql/v1.3.0.sql` 的最新 F2 12 张表落地 C1～C4 后端接口：报销使用独立的 `reimbursement_order`，统一付款使用 `payment_order`（直接保存 `purchaseOrderId`、`revisionId`、`paymentStage`），供应商应付不再有独立持久化实体，数据库不保留 `purchase_payable`、`purchase_payment`、`purchase_reimbursement`。不提前实现 F3（订单完结独立入账、满 10 天自动入账、提成计提与利润分配）及 F4/F5 付款来源业务。
+本阶段基于 `docs/sql/v1.3.0.sql` 的最新 F2 12 张表落地 C1～C4 后端接口：报销使用独立的 `reimbursement_order`，统一付款使用 `payment_order`（直接保存 `purchaseOrderId`、`revisionId`、`paymentStage`），供应商应付不再有独立持久化实体，数据库不保留 `purchase_payable`、`purchase_payment`、`purchase_reimbursement`。后续 F3 订单入账、F4 人员发放（`PAYROLL`/`COMMISSION`）及 F5 订单赔付（`COMPENSATION`）已分别扩展接入，详见 [F3 契约](f3-completion-posting-api.md)、[F4 契约](f4-personnel-payout-api.md) 与 [F5 契约](f5-problem-compensation-api.md)。
 
 ## 1. 通用约定
 
@@ -122,7 +122,7 @@
 
 ### 4.3 统一付款单（`/paymentOrder`）
 
-统一付款主表 `payment_order` 直接保存付款单号、来源（`sourceType`/`sourceId`）、采购归属（`purchaseOrderId`/`revisionId`）、直付阶段（`paymentStage`）、金额、收款对象、收款资料快照、状态（`ACTIVE`/`VOIDED`）与乐观锁版本；不再维护 `purchase_payment` 关联表、`releasedAt` 或 `payableId`。来源枚举：`REIMBURSEMENT`（员工报销）、`PURCHASE`（采购直付）、`COMPENSATION`、`PAYROLL`、`COMMISSION`，当前仅实现前两种业务来源；直付阶段枚举：`FULL` / `DEPOSIT` / `BALANCE`，已删除 `EMPLOYEE` 阶段，员工报销统一按 `sourceType=REIMBURSEMENT` 判断。
+统一付款主表 `payment_order` 直接保存付款单号、来源（`sourceType`/`sourceId`）、采购归属（`purchaseOrderId`/`revisionId`）、直付阶段（`paymentStage`）、金额、收款对象、收款资料快照、状态（`ACTIVE`/`VOIDED`）与乐观锁版本；不再维护 `purchase_payment` 关联表、`releasedAt` 或 `payableId`。来源枚举：`REIMBURSEMENT`（员工报销）、`PURCHASE`（采购直付）、`COMPENSATION`（F5 订单赔付，支持分笔，见 [F5 契约](f5-problem-compensation-api.md)）、`PAYROLL`（F4 销售工资，仅整单，见 [F4 契约](f4-personnel-payout-api.md)）、`COMMISSION`（F4 代理佣金，仅整单，见 [F4 契约](f4-personnel-payout-api.md)）；直付阶段枚举：`FULL` / `DEPOSIT` / `BALANCE`，已删除 `EMPLOYEE` 阶段，员工报销统一按 `sourceType=REIMBURSEMENT` 判断。
 
 | 方法与路径 | 入参/筛选 | 返回 `data` | 说明 |
 | --- | --- | --- | --- |
@@ -195,3 +195,7 @@ F1 资金退款与更正联动：
 8. **结果待核对、核票身份与并发提示**：遇到 `UNKNOWN` 付款时在付款单、应付及报销入口禁用「执行支付」，引导操作「核对原结果」（`/paymentOrder/unknown/confirm-success` 或 `/paymentOrder/unknown/confirm-failed`）；核票提交 `POST /purchaseInvoice/check` 必须同时携带当前票据的 `id` 与 `version`（收到 `purchase.invoice.id-mismatch` 或 `version-conflict` 时刷新最新票据重新核对）；所有写入提交携带页面当前 `version` 和单次生成的 UUID `requestId`，超时重试沿用同一 `requestId`，内容修改或版本冲突刷新后重新生成 `requestId`。
 9. **订单详情与完结阻断**：订单详情接入 `GET /purchaseOrder/order/summary` 展示有效关联采购、三项进度、已确认成本及 `blockers`，当 `completable=false` 时直接提示各条阻断原因，并在历史变更区接入 `GET /purchaseOrder/order/changes` 展示解除关联轨迹。
 10. **部署初始化检查**：启用验收归集成本前，须确保 `cost_item` 表存在唯一一条 `source = 'PURCHASE' AND status = 'ENABLED' AND is_deleted = false` 的系统项（「采购成本」）；部署最新 `v1.3.0.sql` / `schema.sql` 后不再存在 `purchase_payable`、`purchase_payment`、`purchase_reimbursement` 表。
+
+## 11. F4 人员发放复用付款补充
+
+`payment_order` 的 `PAYROLL`/`COMMISSION` 来源已由 F4 接入：来源发放单复核通过后生成唯一有效付款单，`purchase_order_id`/`revision_id`/`payment_stage` 为空，不写 `purchase_change`；人员来源仅允许整单全额一次支付，要求额外提交 `sourceVersion`，执行/待核对确认后写唯一 `PAID` 人员历史。`/paymentOrder/list|stat|detail` 新增 `PAYROLL`「员工薪资」与 `COMMISSION`「代理佣金」页签；`/paymentOrder/changes` 对采购来源仍返回采购历史（`recordType=PURCHASE`），对人员来源返回真实人员发放历史（`recordType` 为 `PAYROLL`/`COMMISSION`）。采购直付与员工报销的分笔、阶段、审批和核销规则不变。完整契约、权限码及字段说明见 [f4-personnel-payout-api.md](f4-personnel-payout-api.md)。

@@ -15,7 +15,7 @@
 - 存量库完成 F0 后，执行一次 [20261215_version_integer.sql](sql/20261215_version_integer.sql)。已装 F0 的库只执行此版本迁移。脚本将商品、报价、团队、订单与财务的版本及对应快照字段转为 `integer`，保留原值。转换涉及表重写，需预留维护窗口。超过 2,147,483,647 时整个迁移回滚。
 - 存量订单、收款版本从 0 开始。旧记录没有的角色、来源版本、请求标识和完结依据保留为空，不根据最新档案推算，不补造历史事件。
 
-本文按[交付计划](../../../Design/mini-erp-design/docs/decisions/delivery-plan.md)说明存储及事务约定。F3 已完成独立入账、修订、自动任务、失败记录及提成查询，F4/F5 表结构及后续接入约定保持不变；接口以[订单接口](order-api.md)和[F3 契约](f3-completion-posting-api.md)为准。
+本文按[交付计划](../../../Design/mini-erp-design/docs/decisions/delivery-plan.md)说明存储及事务约定。F3（独立入账与提成查询）、F4（人员月度发放）与 F5（问题订单、人民币损失确认及统一订单赔付）均已落地且复用本表结构；接口分别以[订单接口](order-api.md)、[F3 契约](f3-completion-posting-api.md)、[F4 契约](f4-personnel-payout-api.md)和[F5 契约](f5-problem-compensation-api.md)为准。
 
 ## 表及关联
 
@@ -134,6 +134,7 @@
 - 正金额按组成写 `sales_order_problem_loss_item`。确认时校验明细合计等于 `loss_amount`，无已计损来源的明细合计等于 `new_loss_amount`。已计入结算、成本、采购或其他问题的费用按实际来源核对并只作引用。经营结果仅从原入账最终利润减去未作废问题单当前有效版本的新增损失，未入账时暂不计算。
 - [赔付](../../../Design/mini-erp-design/docs/requirements/finance-management/problem-compensation.md)沿用 `payment_order`，`COMPENSATION` 直接关联问题单 ID。两入口锁同一问题单及关联付款单，安排额度时计入已占用未执行部分，实付或线下补记时同时核对问题单和付款单剩余额度。付款、回单、待核对、更正和退款复用 F1 流水及附件。待核对时禁止重付，变更不得覆盖原实付或降低到有效已付以下。
 - 拟扣成须锁原订单，核对冻结销售员及其他问题单已占用额度。正金额只表示待处理，不改工资、计提或现金。关闭前检查处理说明、有效确认、赔付结清、无待核对交易、无待确认变更和无待处理扣成。作废须无实付且无待核对交易，同事务退出计损并释放未执行付款额度。
+- 已生效客户原币收款的服务商侧真实退款核对记录独立存于 `sales_order_payment_refund` 及 `sales_order_payment_refund_attachment`（增量脚本 `docs/sql/v1.6.1.sql`），保留原 `sales_order_payment` 与历史凭证，绝不产生公司 CNY 资金流水或按汇率推算；同源可赔付核算、被引用明细变更重绑定、部分实付降额联动付款单及已关闭问题单资金退回自动恢复规则见 [F5 问题订单与赔付契约](f5-problem-compensation-api.md)。
 
 ## 权限、事务与读取边界
 

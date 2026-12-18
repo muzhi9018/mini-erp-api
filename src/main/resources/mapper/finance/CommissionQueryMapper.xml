@@ -34,13 +34,79 @@
         c.agent_amount,
         c.final_profit_amount,
         c.version AS completion_version,
-        'CONFIRMED' AS commission_status
+        'CONFIRMED' AS commission_status,
+    </sql>
+
+    <sql id="salesPayoutColumns">
+        CASE
+            WHEN COALESCE(sales_payout_info.item_count, 0) = 0 THEN 'PENDING'
+            WHEN sales_payout_info.paid_count = sales_payout_info.item_count THEN 'PAID'
+            ELSE 'INCLUDED'
+        END AS payout_status,
+        sales_payout_info.payroll_id AS payroll_id,
+        sales_payout_sp.payroll_number AS payroll_number,
+        COALESCE(sales_payout_info.paid_amount, 0) AS paid_amount
+    </sql>
+
+    <sql id="agentPayoutColumns">
+        CASE
+            WHEN COALESCE(agent_payout_info.item_count, 0) = 0 THEN 'PENDING'
+            WHEN agent_payout_info.paid_count = agent_payout_info.item_count THEN 'PAID'
+            ELSE 'INCLUDED'
+        END AS payout_status,
+        agent_payout_info.payout_id AS payout_id,
+        agent_payout_ap.payout_number AS payout_number,
+        COALESCE(agent_payout_info.paid_amount, 0) AS paid_amount
     </sql>
 
     <sql id="commissionFrom">
         FROM sales_order_completion c
         JOIN sales_order so ON so.id = c.order_id AND so.is_deleted = false
         JOIN fund_transaction ft ON ft.id = c.fund_transaction_id AND ft.is_deleted = false
+        LEFT JOIN LATERAL (
+            SELECT
+                COUNT(pi.id) AS item_count,
+                COUNT(pi.id) FILTER (WHERE EXISTS (
+                    SELECT 1 FROM personnel_payout_change pc
+                    JOIN sales_payroll sp ON sp.id = pi.payroll_id AND sp.is_deleted = false
+                    WHERE pc.payout_type = 'PAYROLL' AND pc.payout_id = sp.id
+                      AND pc.action = 'PAID' AND pc.failure_reason IS NULL AND pc.is_deleted = false
+                )) AS paid_count,
+                COALESCE(SUM(pi.amount) FILTER (WHERE EXISTS (
+                    SELECT 1 FROM personnel_payout_change pc
+                    JOIN sales_payroll sp ON sp.id = pi.payroll_id AND sp.is_deleted = false
+                    WHERE pc.payout_type = 'PAYROLL' AND pc.payout_id = sp.id
+                      AND pc.action = 'PAID' AND pc.failure_reason IS NULL AND pc.is_deleted = false
+                )), 0) AS paid_amount,
+                (ARRAY_AGG(pi.payroll_id ORDER BY pi.id))[1] AS payroll_id
+            FROM sales_payroll_item pi
+            JOIN sales_payroll sp ON sp.id = pi.payroll_id AND sp.is_deleted = false
+            WHERE pi.completion_id = c.id AND pi.is_deleted = false
+        ) sales_payout_info ON true
+        LEFT JOIN sales_payroll sales_payout_sp
+          ON sales_payout_sp.id = sales_payout_info.payroll_id AND sales_payout_sp.is_deleted = false
+        LEFT JOIN LATERAL (
+            SELECT
+                COUNT(api.id) AS item_count,
+                COUNT(api.id) FILTER (WHERE EXISTS (
+                    SELECT 1 FROM personnel_payout_change pc
+                    JOIN agent_payout ap ON ap.id = api.payout_id AND ap.is_deleted = false
+                    WHERE pc.payout_type = 'COMMISSION' AND pc.payout_id = ap.id
+                      AND pc.action = 'PAID' AND pc.failure_reason IS NULL AND pc.is_deleted = false
+                )) AS paid_count,
+                COALESCE(SUM(api.amount) FILTER (WHERE EXISTS (
+                    SELECT 1 FROM personnel_payout_change pc
+                    JOIN agent_payout ap ON ap.id = api.payout_id AND ap.is_deleted = false
+                    WHERE pc.payout_type = 'COMMISSION' AND pc.payout_id = ap.id
+                      AND pc.action = 'PAID' AND pc.failure_reason IS NULL AND pc.is_deleted = false
+                )), 0) AS paid_amount,
+                (ARRAY_AGG(api.payout_id ORDER BY api.id))[1] AS payout_id
+            FROM agent_payout_item api
+            JOIN agent_payout ap ON ap.id = api.payout_id AND ap.is_deleted = false
+            WHERE api.completion_id = c.id AND api.is_deleted = false
+        ) agent_payout_info ON true
+        LEFT JOIN agent_payout agent_payout_ap
+          ON agent_payout_ap.id = agent_payout_info.payout_id AND agent_payout_ap.is_deleted = false
     </sql>
 
     <sql id="formalPosted">
@@ -80,6 +146,7 @@
 
     <select id="selectSalesPage" resultType="com.muzhi.minierp.vo.finance.SalesCommissionVO" useCache="false">
         SELECT <include refid="commissionColumns"/>
+        <include refid="salesPayoutColumns"/>
         <include refid="commissionFrom"/>
         WHERE <include refid="formalPosted"/>
           <include refid="commissionFilter"/>
@@ -91,6 +158,7 @@
 
     <select id="selectSalesList" resultType="com.muzhi.minierp.vo.finance.SalesCommissionVO" useCache="false">
         SELECT <include refid="commissionColumns"/>
+        <include refid="salesPayoutColumns"/>
         <include refid="commissionFrom"/>
         WHERE <include refid="formalPosted"/>
           <include refid="commissionFilter"/>
@@ -117,6 +185,7 @@
 
     <select id="selectSalesDetail" resultType="com.muzhi.minierp.vo.finance.SalesCommissionVO" useCache="false">
         SELECT <include refid="commissionColumns"/>
+        <include refid="salesPayoutColumns"/>
         <include refid="commissionFrom"/>
         WHERE <include refid="formalPosted"/>
           AND c.id = #{completionId}
@@ -127,6 +196,7 @@
 
     <select id="selectAgentPage" resultType="com.muzhi.minierp.vo.finance.AgentCommissionVO" useCache="false">
         SELECT <include refid="commissionColumns"/>
+        <include refid="agentPayoutColumns"/>
         <include refid="commissionFrom"/>
         WHERE <include refid="formalPosted"/>
           AND so.agent_id IS NOT NULL
@@ -139,6 +209,7 @@
 
     <select id="selectAgentList" resultType="com.muzhi.minierp.vo.finance.AgentCommissionVO" useCache="false">
         SELECT <include refid="commissionColumns"/>
+        <include refid="agentPayoutColumns"/>
         <include refid="commissionFrom"/>
         WHERE <include refid="formalPosted"/>
           AND so.agent_id IS NOT NULL
@@ -165,6 +236,7 @@
 
     <select id="selectAgentDetail" resultType="com.muzhi.minierp.vo.finance.AgentCommissionVO" useCache="false">
         SELECT <include refid="commissionColumns"/>
+        <include refid="agentPayoutColumns"/>
         <include refid="commissionFrom"/>
         WHERE <include refid="formalPosted"/>
           AND so.agent_id IS NOT NULL

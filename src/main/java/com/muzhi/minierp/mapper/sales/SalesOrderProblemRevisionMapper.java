@@ -2,10 +2,13 @@ package com.muzhi.minierp.mapper.sales;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.muzhi.minierp.entity.sales.SalesOrderProblemRevision;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
 
 /**
  * <p>
- * 问题单财务版本，待确认变更保留原生效版本，重新确认后仅新版本生效 Mapper 接口
+ * 问题单财务版本查询与锁 Mapper 接口
  * </p>
  *
  * @author Mr.Muzhi
@@ -13,4 +16,8 @@ import com.muzhi.minierp.entity.sales.SalesOrderProblemRevision;
  */
 public interface SalesOrderProblemRevisionMapper extends BaseMapper<SalesOrderProblemRevision> {
 
+    /**
+     * 按 ID 升序锁定指定问题单的全部财务版本。
+     */
+    List<SalesOrderProblemRevision> selectByProblemForUpdate(@Param("problemId") Long problemId);
 }

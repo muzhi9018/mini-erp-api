@@ -2,4 +2,13 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.sales.SalesOrderProblemRevisionMapper">
 
+    <select id="selectByProblemForUpdate" resultType="com.muzhi.minierp.entity.sales.SalesOrderProblemRevision" useCache="false" flushCache="true">
+        SELECT *
+        FROM sales_order_problem_revision
+        WHERE problem_id = #{problemId}
+          AND is_deleted = false
+        ORDER BY id ASC
+        FOR UPDATE
+    </select>
+
 </mapper>

@@ -23,6 +23,10 @@
 
     </sql>
 
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.team.Agent" useCache="false" flushCache="true">
+        SELECT * FROM agent WHERE id = #{id} AND is_deleted = false FOR UPDATE
+    </select>
+
     <select id="findByPage" resultMap="profile">
         <include refid="projection"/>
         WHERE p.is_deleted = false

@@ -35,6 +35,12 @@ public interface PaymentOrderMapper extends BaseMapper<PaymentOrder> {
     List<PaymentOrder> selectByPurchaseOrderForUpdate(@Param("purchaseOrderId") Long purchaseOrderId);
 
     /**
+     * 按付款单 ID 升序锁定同一来源业务单据关联的全部付款单。
+     */
+    List<PaymentOrder> selectBySourceForUpdate(@Param("sourceType") String sourceType,
+            @Param("sourceId") Long sourceId);
+
+    /**
      * 按付款单 ID 升序锁定指定供应商名下全部有效的供应商直付付款单。
      */
     List<PaymentOrder> selectActiveSupplierPaymentsForUpdate(@Param("supplierId") Long supplierId);

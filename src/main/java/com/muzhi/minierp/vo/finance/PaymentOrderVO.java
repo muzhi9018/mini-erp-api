@@ -55,6 +55,11 @@ public class PaymentOrderVO extends PaymentOrder {
     private String reimbursementNumber;
 
     /**
+     * 来源问题单号（仅订单赔付来源返回）。
+     */
+    private String problemNumber;
+
+    /**
      * 关联销售订单 ID。
      */
     private Long orderId;
@@ -115,7 +120,12 @@ public class PaymentOrderVO extends PaymentOrder {
     private List<FundTransactionVO> transactions;
 
     /**
-     * 列表筛选：页签（ALL / EMPLOYEE / SUPPLIER）。
+     * 工资或佣金来源发放单当前版本，仅人员发放来源返回。
+     */
+    private Integer sourceVersion;
+
+    /**
+     * 列表筛选：页签（ALL / EMPLOYEE / SUPPLIER / PAYROLL / COMMISSION）。
      */
     private String tab;
 

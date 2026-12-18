@@ -2,4 +2,54 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.finance.PersonnelPayoutChangeMapper">
 
+    <resultMap id="changeResult" type="com.muzhi.minierp.entity.finance.PersonnelPayoutChange" autoMapping="true">
+        <id property="id" column="id"/>
+        <result property="beforeData" column="before_data" typeHandler="com.muzhi.minierp.handler.type.JsonbTypeHandler"/>
+        <result property="afterData" column="after_data" typeHandler="com.muzhi.minierp.handler.type.JsonbTypeHandler"/>
+        <result property="requestId" column="request_id" typeHandler="com.muzhi.minierp.handler.type.VaultUuidTypeHandler"/>
+    </resultMap>
+
+    <resultMap id="changeViewResult" type="com.muzhi.minierp.vo.finance.PersonnelPayoutChangeVO" extends="changeResult">
+        <result property="operatorName" column="operator_name"/>
+    </resultMap>
+
+    <select id="lockRequest" resultType="int" useCache="false" flushCache="true">
+        SELECT 1 FROM pg_advisory_xact_lock(hashtext(CONCAT('personnel_req:', #{userId})),
+            hashtext(CAST(#{requestId} AS text)))
+    </select>
+
+    <select id="selectByRequest" resultMap="changeResult" useCache="false">
+        SELECT * FROM personnel_payout_change
+        WHERE create_user = #{userId} AND request_id = #{requestId} AND is_deleted = false
+    </select>
+
+    <select id="selectByPayout" resultMap="changeResult" useCache="false">
+        SELECT * FROM personnel_payout_change
+        WHERE payout_type = #{payoutType} AND payout_id = #{payoutId} AND is_deleted = false
+        ORDER BY gmt_create ASC, id ASC
+    </select>
+
+    <select id="countPaid" resultType="int" useCache="false">
+        SELECT COUNT(*) FROM personnel_payout_change
+        WHERE payout_type = #{payoutType} AND payout_id = #{payoutId}
+          AND action = 'PAID' AND failure_reason IS NULL AND is_deleted = false
+    </select>
+
+    <select id="selectFailuresByMonth" resultMap="changeViewResult" useCache="false">
+        SELECT c.*,
+               COALESCE(NULLIF(u.real_name, ''), u.username, 'SYSTEM') AS operator_name
+        FROM personnel_payout_change c
+        LEFT JOIN sys_user u ON u.id = c.create_user AND u.is_deleted = false
+        WHERE c.payout_type = #{payoutType} AND c.payout_month = #{payoutMonth}
+          AND c.failure_reason IS NOT NULL AND c.is_deleted = false
+        ORDER BY c.gmt_create DESC, c.id DESC
+    </select>
+
+    <select id="countSystemGenerationFailures" resultType="int" useCache="false">
+        SELECT COUNT(*) FROM personnel_payout_change
+        WHERE payout_type = #{payoutType} AND payout_month = #{payoutMonth}
+          AND action = 'GENERATE_FAILED' AND failure_reason IS NOT NULL
+          AND operator_role_code = 'SYSTEM' AND is_deleted = false
+    </select>
+
 </mapper>

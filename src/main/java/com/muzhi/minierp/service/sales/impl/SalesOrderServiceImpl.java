@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.muzhi.minierp.entity.finance.PaymentOrder;
 import com.muzhi.minierp.entity.finance.SalesOrderPayment;
 import com.muzhi.minierp.entity.finance.FundTransaction;
 import com.muzhi.minierp.entity.finance.SalesOrderCompletion;
@@ -15,6 +16,8 @@ import com.muzhi.minierp.entity.sales.Quotation;
 import com.muzhi.minierp.entity.sales.QuotationItem;
 import com.muzhi.minierp.entity.sales.SalesOrder;
 import com.muzhi.minierp.entity.sales.SalesOrderItem;
+import com.muzhi.minierp.entity.sales.SalesOrderProblem;
+import com.muzhi.minierp.entity.sales.SalesOrderProblemRevision;
 import com.muzhi.minierp.entity.system.SysUser;
 import com.muzhi.minierp.entity.team.Agent;
 import com.muzhi.minierp.entity.team.Salesperson;
@@ -22,8 +25,11 @@ import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.DefaultRoleEnum;
 import com.muzhi.minierp.enums.FinanceEnum;
 import com.muzhi.minierp.enums.OrderEnum;
+import com.muzhi.minierp.enums.PaymentEnum;
+import com.muzhi.minierp.enums.ProblemEnum;
 import com.muzhi.minierp.enums.TeamEnum;
 import com.muzhi.minierp.exception.BusinessException;
+import com.muzhi.minierp.mapper.finance.PaymentOrderMapper;
 import com.muzhi.minierp.mapper.finance.SalesOrderPaymentMapper;
 import com.muzhi.minierp.mapper.finance.FundTransactionMapper;
 import com.muzhi.minierp.mapper.finance.SalesOrderCompletionMapper;
@@ -32,11 +38,15 @@ import com.muzhi.minierp.mapper.sales.QuotationItemMapper;
 import com.muzhi.minierp.mapper.sales.QuotationMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderItemMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
+import com.muzhi.minierp.mapper.sales.SalesOrderProblemMapper;
+import com.muzhi.minierp.mapper.sales.SalesOrderProblemRevisionMapper;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
 import com.muzhi.minierp.mapper.team.AgentMapper;
 import com.muzhi.minierp.mapper.team.SalespersonMapper;
 import com.muzhi.minierp.model.SalespersonIdentity;
 import com.muzhi.minierp.model.UserPrincipal;
+import com.muzhi.minierp.model.finance.PaymentNetStats;
+import com.muzhi.minierp.model.sales.OrderProblemMetric;
 import com.muzhi.minierp.model.sales.SalesOrderChangeSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
 import com.muzhi.minierp.service.product.IProductSnapshotService;
@@ -48,6 +58,7 @@ import com.muzhi.minierp.util.BeanConvertUtils;
 import com.muzhi.minierp.vo.product.ProductSnapshotVO;
 import com.muzhi.minierp.vo.sales.SalesOrderChangeVO;
 import com.muzhi.minierp.vo.sales.SalesOrderItemVO;
+import com.muzhi.minierp.vo.sales.SalesOrderProblemSummaryVO;
 import com.muzhi.minierp.vo.sales.SalesOrderVO;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -110,6 +121,12 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
     private final SalesOrderPostingFailureMapper salesOrderPostingFailureMapper;
 
     private final FundTransactionMapper fundTransactionMapper;
+
+    private final SalesOrderProblemMapper salesOrderProblemMapper;
+
+    private final SalesOrderProblemRevisionMapper salesOrderProblemRevisionMapper;
+
+    private final PaymentOrderMapper paymentOrderMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
@@ -461,6 +478,7 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         }
         this.applyPaymentTotals(views);
         this.enrichCompletionSummaries(views);
+        this.enrichProblemSummaries(views, false);
         Page<SalesOrderVO> viewPage = new Page<>(pageNum, pageSize, result.getTotal());
         viewPage.setRecords(views);
         return viewPage;
@@ -477,6 +495,7 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         List<SalesOrderVO> views = List.of(view);
         this.applyPaymentTotals(views);
         this.enrichCompletionSummaries(views);
+        this.enrichProblemSummaries(views, true);
         return view;
     }
 
@@ -677,6 +696,141 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
                 }
             }
         }
+    }
+
+    /**
+     * 补充原订单只读问题单摘要、累计有效新增人民币损失与问题处理后经营结果。
+     */
+    private void enrichProblemSummaries(List<SalesOrderVO> views, boolean includeProblemList) {
+        if (views.isEmpty()) {
+            return;
+        }
+        List<Long> orderIds = views.stream().map(SalesOrderVO::getId).toList();
+        Map<Long, OrderProblemMetric> metricByOrder = new HashMap<>();
+        for (OrderProblemMetric metric : salesOrderProblemMapper.selectOrderMetrics(orderIds)) {
+            metricByOrder.put(metric.getOrderId(), metric);
+        }
+        for (SalesOrderVO view : views) {
+            OrderProblemMetric metric = metricByOrder.get(view.getId());
+            int count = metric == null || metric.getProblemCount() == null ? 0 : metric.getProblemCount();
+            BigDecimal newLoss = metric == null || metric.getEffectiveNewLossAmount() == null
+                    ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                    : SalesOrderServiceImpl.scale(metric.getEffectiveNewLossAmount(), 2);
+            view.setProblemCount(count);
+            view.setEffectiveProblemNewLossAmount(newLoss);
+            boolean posted = FinanceEnum.CompletionPostingStatus.POSTED.getCode().equals(view.getPostingStatus());
+            if (posted && view.getFinalProfitAmount() != null) {
+                view.setAdjustedOperatingResult(SalesOrderServiceImpl.scale(
+                        view.getFinalProfitAmount().subtract(newLoss), 2));
+            } else {
+                view.setAdjustedOperatingResult(null);
+            }
+        }
+        if (!includeProblemList || views.size() != 1) {
+            return;
+        }
+        SalesOrderVO detail = views.get(0);
+        LambdaQueryWrapper<SalesOrderProblem> problemQuery = Wrappers.lambdaQuery();
+        problemQuery.eq(SalesOrderProblem::getOrderId, detail.getId());
+        problemQuery.orderByDesc(SalesOrderProblem::getGmtCreate, SalesOrderProblem::getId);
+        List<SalesOrderProblem> problems = salesOrderProblemMapper.selectList(problemQuery);
+        if (problems.isEmpty()) {
+            detail.setProblems(List.of());
+            return;
+        }
+        List<Long> problemIds = problems.stream().map(SalesOrderProblem::getId).toList();
+        LambdaQueryWrapper<SalesOrderProblemRevision> revQuery = Wrappers.lambdaQuery();
+        revQuery.in(SalesOrderProblemRevision::getProblemId, problemIds);
+        revQuery.in(SalesOrderProblemRevision::getStatus,
+                ProblemEnum.RevisionStatus.CONFIRMED.getCode(), ProblemEnum.RevisionStatus.DRAFT.getCode());
+        Map<Long, SalesOrderProblemRevision> confirmedByProblem = new HashMap<>();
+        Map<Long, SalesOrderProblemRevision> draftByProblem = new HashMap<>();
+        for (SalesOrderProblemRevision rev : salesOrderProblemRevisionMapper.selectList(revQuery)) {
+            if (ProblemEnum.RevisionStatus.CONFIRMED.getCode().equals(rev.getStatus())) {
+                confirmedByProblem.put(rev.getProblemId(), rev);
+            } else if (ProblemEnum.RevisionStatus.DRAFT.getCode().equals(rev.getStatus())) {
+                draftByProblem.put(rev.getProblemId(), rev);
+            }
+        }
+        LambdaQueryWrapper<PaymentOrder> payQuery = Wrappers.lambdaQuery();
+        payQuery.eq(PaymentOrder::getSourceType, PaymentEnum.SourceType.COMPENSATION.getCode());
+        payQuery.in(PaymentOrder::getSourceId, problemIds);
+        List<PaymentOrder> compPayments = paymentOrderMapper.selectList(payQuery);
+        Map<Long, List<PaymentOrder>> paymentsByProblem = new HashMap<>();
+        for (PaymentOrder p : compPayments) {
+            paymentsByProblem.computeIfAbsent(p.getSourceId(), k -> new ArrayList<>()).add(p);
+        }
+        Map<Long, PaymentNetStats> statsByPayment = new HashMap<>();
+        if (!compPayments.isEmpty()) {
+            List<Long> paymentIds = compPayments.stream().map(PaymentOrder::getId).toList();
+            for (PaymentNetStats stat : paymentOrderMapper.selectNetStats(paymentIds)) {
+                statsByPayment.put(stat.getPaymentId(), stat);
+            }
+        }
+        List<SalesOrderProblemSummaryVO> summaries = new ArrayList<>();
+        for (SalesOrderProblem problem : problems) {
+            SalesOrderProblemRevision confirmed = confirmedByProblem.get(problem.getId());
+            SalesOrderProblemRevision draft = draftByProblem.get(problem.getId());
+            SalesOrderProblemSummaryVO item = new SalesOrderProblemSummaryVO();
+            item.setId(problem.getId());
+            item.setProblemNumber(problem.getProblemNumber());
+            item.setTitle(problem.getTitle());
+            item.setProblemType(problem.getProblemType());
+            item.setDiscoveredDate(problem.getDiscoveredDate());
+            item.setStatus(problem.getStatus());
+            item.setOriginalLossAmount(SalesOrderServiceImpl.scale(problem.getOriginalLossAmount(), 2));
+            item.setGmtCreate(problem.getGmtCreate());
+            if (confirmed != null && draft != null) {
+                item.setFinanceConfirmStatus(ProblemEnum.FinanceConfirmStatus.CHANGE_PENDING.getCode());
+            } else if (confirmed != null) {
+                item.setFinanceConfirmStatus(ProblemEnum.FinanceConfirmStatus.CONFIRMED.getCode());
+            } else {
+                item.setFinanceConfirmStatus(ProblemEnum.FinanceConfirmStatus.UNCONFIRMED.getCode());
+            }
+            BigDecimal compTotal = BigDecimal.ZERO;
+            BigDecimal dedTotal = BigDecimal.ZERO;
+            if (confirmed != null) {
+                item.setConfirmedLossAmount(SalesOrderServiceImpl.scale(confirmed.getLossAmount(), 2));
+                item.setNewLossAmount(SalesOrderServiceImpl.scale(confirmed.getNewLossAmount(), 2));
+                compTotal = confirmed.getCompensationAmount() == null ? BigDecimal.ZERO : confirmed.getCompensationAmount();
+                dedTotal = confirmed.getDeductionAmount() == null ? BigDecimal.ZERO : confirmed.getDeductionAmount();
+            }
+            item.setConfirmedCompensationAmount(SalesOrderServiceImpl.scale(compTotal, 2));
+            item.setDeductionAmount(SalesOrderServiceImpl.scale(dedTotal, 2));
+            item.setDeductionStatus(dedTotal.signum() > 0
+                    ? ProblemEnum.DeductionStatus.PENDING.getCode()
+                    : ProblemEnum.DeductionStatus.NONE.getCode());
+            BigDecimal paid = BigDecimal.ZERO;
+            boolean unknown = false;
+            for (PaymentOrder p : paymentsByProblem.getOrDefault(problem.getId(), List.of())) {
+                PaymentNetStats st = statsByPayment.get(p.getId());
+                if (st != null && st.getNetPaidAmount() != null) {
+                    paid = paid.add(st.getNetPaidAmount());
+                }
+                if (st != null && st.getUnknownCount() != null && st.getUnknownCount() > 0) {
+                    unknown = true;
+                }
+            }
+            BigDecimal remaining = compTotal.subtract(paid);
+            if (remaining.signum() < 0) {
+                remaining = BigDecimal.ZERO;
+            }
+            item.setPaidCompensationAmount(SalesOrderServiceImpl.scale(paid, 2));
+            item.setRemainingCompensationAmount(SalesOrderServiceImpl.scale(remaining, 2));
+            if (unknown) {
+                item.setCompensationProgress(ProblemEnum.CompensationProgress.UNKNOWN.getCode());
+            } else if (compTotal.signum() <= 0) {
+                item.setCompensationProgress(ProblemEnum.CompensationProgress.NO_COMPENSATION.getCode());
+            } else if (paid.compareTo(compTotal) >= 0) {
+                item.setCompensationProgress(ProblemEnum.CompensationProgress.PAID.getCode());
+            } else if (paid.signum() > 0) {
+                item.setCompensationProgress(ProblemEnum.CompensationProgress.PARTIAL.getCode());
+            } else {
+                item.setCompensationProgress(ProblemEnum.CompensationProgress.PENDING.getCode());
+            }
+            summaries.add(item);
+        }
+        detail.setProblems(summaries);
     }
 
     /**

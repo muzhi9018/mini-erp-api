@@ -71,6 +71,13 @@
             SELECT CONCAT('ft:', ft.id, ':', ft.version, ':', ft.status, ':', ft.amount) AS value
             FROM fund_transaction ft
             WHERE ft.order_id = #{orderId} AND ft.is_deleted = false
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM payment_order p
+                  WHERE p.id = ft.source_detail_id
+                    AND p.source_type = 'COMPENSATION'
+                    AND p.is_deleted = false
+              )
             UNION ALL
             SELECT CONCAT('so:', so.id, ':', so.salesperson_id, ':',
                 COALESCE(so.agent_id::text, ''), ':', so.salesperson_commission_rate, ':',

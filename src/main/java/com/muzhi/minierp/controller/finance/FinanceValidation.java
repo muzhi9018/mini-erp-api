@@ -13,6 +13,7 @@ import com.muzhi.minierp.vo.finance.FundTransactionVO;
 import com.muzhi.minierp.vo.finance.OrderPostingVO;
 import com.muzhi.minierp.vo.finance.SalesOrderCompletionVO;
 import com.muzhi.minierp.vo.finance.SalesOrderCostVO;
+import com.muzhi.minierp.vo.finance.SalesOrderPaymentRefundVO;
 import com.muzhi.minierp.vo.finance.SalesOrderPaymentVO;
 import com.muzhi.minierp.vo.finance.PaymentAccountVO;
 
@@ -151,6 +152,35 @@ public final class FinanceValidation {
         Integer version = reference.getVersion();
         Assert.isTrue(version == null || version < 0 || version == Integer.MAX_VALUE,
                 "order.payment.version-required", "请提交有效的收款版本");
+    }
+
+    /**
+     * 校验已生效客户原币收款的服务商侧真实退款核对参数。
+     */
+    public static void providerRefund(SalesOrderPaymentRefundVO form) {
+        Assert.isNull(form, "order.payment.refund-form-required", "请提交服务商侧原币退款核对资料");
+        Assert.isNull(form.getRequestId(), "order.request-required", "请提供本次提交的唯一标识");
+        FinanceValidation.id(form.getPaymentId());
+        if (form.getCurrency() != null && !form.getCurrency().isBlank()) {
+            Assert.isNull(CurrencyEnum.ofCode(form.getCurrency().strip()),
+                    "order.currency-invalid", "订单币种无效");
+        }
+        FinanceValidation.amount(form.getAmount(), false, "order.payment.refund-amount-invalid",
+                "服务商侧原币退款金额必须大于 0，最多两位小数");
+        Assert.isNull(form.getRefundedAt(), "order.payment.refund-time-required", "请填写服务商侧实际退款时间");
+        boolean future = form.getRefundedAt().isAfter(OffsetDateTime.now());
+        Assert.isTrue(future, "order.payment.refund-time-future", "服务商侧退款时间不能晚于当前时间");
+        FinanceValidation.required(form.getReason(), 1024, "order.payment.refund-reason-required",
+                "请填写服务商侧真实退款原因及核对依据");
+        FinanceValidation.text(form.getRemark(), 1024);
+        List<Long> attachmentIds = form.getAttachmentIds();
+        Assert.isEmpty(attachmentIds, "order.payment.refund-attachments-required",
+                "服务商侧真实退款至少上传一份凭证");
+        Set<Long> distinct = new HashSet<>();
+        for (Long attachmentId : attachmentIds) {
+            boolean invalid = attachmentId == null || attachmentId <= 0 || !distinct.add(attachmentId);
+            Assert.isTrue(invalid, "order.payment.refund-attachments-required", "退款核对凭证无效或重复");
+        }
     }
 
     /**

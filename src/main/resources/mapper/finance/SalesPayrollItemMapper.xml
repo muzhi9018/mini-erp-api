@@ -2,4 +2,25 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.muzhi.minierp.mapper.finance.SalesPayrollItemMapper">
 
+    <select id="selectForUpdate" resultType="com.muzhi.minierp.entity.finance.SalesPayrollItem" useCache="false" flushCache="true">
+        SELECT * FROM sales_payroll_item WHERE id = #{id} AND is_deleted = false FOR UPDATE
+    </select>
+
+    <select id="selectViewsByPayrollId" resultType="com.muzhi.minierp.vo.finance.SalesPayrollItemVO" useCache="false">
+        SELECT spi.*,
+               so.id AS order_id,
+               so.order_number,
+               so.customer_name,
+               soc.gmt_create AS completion_time,
+               soc.salesperson_amount AS entitled_amount,
+               ft.posted_at,
+               to_char(soc.gmt_create AT TIME ZONE 'Asia/Taipei', 'YYYY-MM') AS completion_month
+        FROM sales_payroll_item spi
+        JOIN sales_order_completion soc ON soc.id = spi.completion_id AND soc.is_deleted = false
+        JOIN sales_order so ON so.id = soc.order_id AND so.is_deleted = false
+        LEFT JOIN fund_transaction ft ON ft.id = soc.fund_transaction_id AND ft.is_deleted = false
+        WHERE spi.payroll_id = #{payrollId} AND spi.is_deleted = false
+        ORDER BY spi.id ASC
+    </select>
+
 </mapper>
