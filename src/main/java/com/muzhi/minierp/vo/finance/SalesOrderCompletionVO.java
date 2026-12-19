@@ -116,6 +116,11 @@ public class SalesOrderCompletionVO extends SalesOrderCompletion {
     private Boolean canRetryPosting;
 
     /**
+     * 本次手动入账请求是否为已入账后的幂等重放，仅入账接口返回
+     */
+    private Boolean alreadyPosted;
+
+    /**
      * 结算账户资料版本对应的账户名称快照，仅财务角色返回
      */
     private String accountTitle;

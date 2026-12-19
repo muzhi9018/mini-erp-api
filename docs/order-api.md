@@ -158,6 +158,8 @@
 | `POST /orderPayment/provider-refund` | `SalesOrderPaymentRefundVO`（已生效收款服务商侧原币退款核对，含 `requestId` 与凭证） | `SalesOrderPaymentRefundVO` | 收款审核（财务/管理角色） |
 | `GET /orderPayment/provider-refund/list` | `orderId` 或 `paymentId` | `List<SalesOrderPaymentRefundVO>` | 订单读取或收款审核查询（代理拒绝） |
 
+收款统一上限：本次金额不得超过订单应收（`totalAmount + taxAmount`，订单币种）减去已生效聚合其他待审核占用；修改待审排除自身旧金额，审核通过时在订单锁内按已生效累计再次复核。超过时返回 `order.payment.amount-exceeds-receivable`（`{0}` 为当前剩余可收金额），失败无副作用；被驳回记录不占额度。收款提交、通过、财务直录均不改变公司 CNY 余额或资金流水。
+
 录入示例：
 
 ```json
@@ -209,7 +211,7 @@
 | `GET /orderCost/list?orderId=…` | 订单 ID | `List<SalesOrderCostVO>` | 成本与利润查看 |
 | `POST /orderCost/create` | `orderId`、`costItemId`、`amount`、`occurredAt`、`remark` | 新成本记录 | 订单成本维护 |
 
-成本项名称必填、去除首尾空白，启用范围内不重名；`source` 为 `MANUAL` 或系统 `PURCHASE`。系统采购成本项需在[启用采购归集前初始化](purchase-storage.md#安装与升级)，不能通过普通配置编辑、停用或删除。停用成本项后不再供新增选择，历史记录保留名称快照。
+成本项名称必填、去除首尾空白，启用范围内不重名；`source` 为 `MANUAL` 或系统 `PURCHASE`。系统采购成本项需在[启用采购归集前初始化](purchase-storage.md#安装与升级)，不能通过普通配置编辑、停用或删除。停用成本项后不再供新增选择，历史记录保留名称快照。系统采购成本项名称/说明及采购成本自动归集摘要按请求 `Accept-Language` 返回三语本地化展示值，数据库仍保存中文审计原文；人工成本项名称、备注及人员姓名原样返回。
 
 订单成本只能选择启用的人工成本项，金额固定 CNY、大于 0、最多两位小数，同一成本项允许多条记录。`occurredAt` 省略时取当前时间，备注最多 1024 字符。订单已完结后不能增加成本。列表另补 `creatorName` 录入人显示名称。
 
@@ -226,7 +228,7 @@
 | `POST /orderCompletion/revise/preview` | `orderId`、`version`、结算/账户/时间/凭证及可选 `manualCosts` | 修订计算预览及绑定 `previewVersion`，不落库 | 入账前修订 |
 | `POST /orderCompletion/revise` | 同修订预览及 `previewVersion`、非空 `revisionReason` | 递增版本并保存前后快照，原计划时间不变 | 入账前修订 |
 | `GET /orderCompletion/revise/history` | `orderId`、`pageNum`、`pageSize` | `IPage<OrderCompletionRevisionVO>` 修订前后快照及授权凭证 | 修订历史查询 |
-| `POST /orderCompletion/post` | `orderId`、`version` | 手动入账/失败重试后的已入账完结记录；已成功重复请求返回原结果 | 手动入账 |
+| `POST /orderCompletion/post` | `orderId`、`version` | 手动入账/失败重试后的已入账完结记录；`alreadyPosted=false` 表示本次新入账，`alreadyPosted=true` 表示此前已入账的幂等重放，不重复记账/流水/计提 | 手动入账 |
 | `GET /orderCompletion/posting/result?orderId=…` | 订单 ID | 完结入账结果视图 | 成本查询、订单查询或失败查询 |
 | `GET /orderCompletion/posting/failure/list` | `orderId`、`pageNum`、`pageSize` | `IPage<SalesOrderPostingFailureVO>` 只追加失败历史 | 入账失败查询 |
 

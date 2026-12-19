@@ -24,6 +24,11 @@ public interface ISalesOrderCostService extends IService<SalesOrderCost> {
     List<SalesOrderCostVO> findByOrder(Long orderId);
 
     /**
+     * 将成本记录转换为展示视图，按当前请求语言本地化系统采购成本名称与自动归集摘要。
+     */
+    List<SalesOrderCostVO> toDisplayViews(List<SalesOrderCost> costs);
+
+    /**
      * 新增人工成本，只能选择启用的人工成本项。
      */
     SalesOrderCostVO create(SalesOrderCostVO form);

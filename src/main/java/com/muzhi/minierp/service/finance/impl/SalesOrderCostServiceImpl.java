@@ -11,6 +11,8 @@ import com.muzhi.minierp.entity.sales.SalesOrder;
 import com.muzhi.minierp.entity.system.SysUser;
 import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.OrderEnum;
+import com.muzhi.minierp.i18n.I18nContext;
+import com.muzhi.minierp.i18n.I18nHelper;
 import com.muzhi.minierp.mapper.finance.CostItemMapper;
 import com.muzhi.minierp.mapper.finance.SalesOrderCostMapper;
 import com.muzhi.minierp.mapper.system.SysUserMapper;
@@ -35,6 +37,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -57,6 +60,8 @@ public class SalesOrderCostServiceImpl extends ServiceImpl<SalesOrderCostMapper,
 
     private final SysUserMapper sysUserMapper;
 
+    private final I18nHelper i18nHelper;
+
     @Override
     public List<SalesOrderCostVO> findByOrder(Long orderId) {
         salesOrderService.requireReadable(orderId);
@@ -64,8 +69,35 @@ public class SalesOrderCostServiceImpl extends ServiceImpl<SalesOrderCostMapper,
         query.eq(SalesOrderCost::getOrderId, orderId);
         query.orderByDesc(SalesOrderCost::getGmtCreate, SalesOrderCost::getId);
         List<SalesOrderCost> costs = super.baseMapper.selectList(query);
-        List<SalesOrderCostVO> views = BeanConvertUtils.mapList(costs, SalesOrderCostVO.class);
+        List<SalesOrderCostVO> views = this.toDisplayViews(costs);
         this.enrichCreatorNames(views);
+        return views;
+    }
+
+    @Override
+    public List<SalesOrderCostVO> toDisplayViews(List<SalesOrderCost> costs) {
+        List<SalesOrderCostVO> views = BeanConvertUtils.mapList(costs, SalesOrderCostVO.class);
+        Locale locale = I18nContext.getCurrentLocale().getLocale();
+        String systemName = i18nHelper.getMessage("finance.cost-item.system-purchase.name",
+                "采购成本", locale);
+        String prefix = "采购单 ";
+        String suffix = " 验收通过自动归集";
+        for (SalesOrderCostVO view : views) {
+            if (!OrderEnum.CostSource.PURCHASE.getCode().equals(view.getSource())) {
+                continue;
+            }
+            view.setCostItemName(systemName);
+            String remark = view.getRemark();
+            boolean autoRemark = remark != null && remark.startsWith(prefix) && remark.endsWith(suffix)
+                    && remark.length() > prefix.length() + suffix.length();
+            if (autoRemark) {
+                String purchaseNumber = remark.substring(prefix.length(), remark.length() - suffix.length());
+                Object[] args = {purchaseNumber};
+                String localized = i18nHelper.getMessage("finance.order-cost.purchase-auto-remark",
+                        args, remark, locale);
+                view.setRemark(localized);
+            }
+        }
         return views;
     }
 

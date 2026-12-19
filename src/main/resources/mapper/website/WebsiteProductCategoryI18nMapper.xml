@@ -60,6 +60,7 @@
         where wpci.locale = #{locale}
         and wpc.is_deleted = false
         and wpci.is_deleted = false
+        and wpc.is_show = true
         order by wpc.sort_order asc, wpc.id asc
     </select>
 </mapper>

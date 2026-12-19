@@ -10,18 +10,23 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.muzhi.minierp.entity.finance.CostItem;
 import com.muzhi.minierp.enums.OrderEnum;
 import com.muzhi.minierp.exception.BusinessException;
+import com.muzhi.minierp.i18n.I18nContext;
+import com.muzhi.minierp.i18n.I18nHelper;
 import com.muzhi.minierp.mapper.finance.CostItemMapper;
 import com.muzhi.minierp.service.finance.ICostItemService;
 import com.muzhi.minierp.util.Assert;
 import com.muzhi.minierp.util.BeanConvertUtils;
 import com.muzhi.minierp.vo.finance.CostItemVO;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -32,9 +37,12 @@ import java.util.Objects;
  * @author Mr.Muzhi
  * @since 2026-12-03
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CostItemServiceImpl extends ServiceImpl<CostItemMapper, CostItem> implements ICostItemService {
+
+    private final I18nHelper i18nHelper;
 
     @Override
     public IPage<CostItemVO> listByPage(CostItemVO query, Integer pageNum, Integer pageSize) {
@@ -48,7 +56,21 @@ public class CostItemServiceImpl extends ServiceImpl<CostItemMapper, CostItem> i
         criteria.orderByDesc(CostItem::getGmtModified, CostItem::getId);
         Page<CostItem> page = new Page<>(pageNum, pageSize);
         Page<CostItem> result = super.baseMapper.selectPage(page, criteria);
-        return result.convert(item -> BeanConvertUtils.convert(item, CostItemVO.class));
+        List<CostItemVO> views = new ArrayList<>();
+        Locale locale = I18nContext.getCurrentLocale().getLocale();
+        for (CostItem item : result.getRecords()) {
+            CostItemVO view = BeanConvertUtils.convert(item, CostItemVO.class);
+            if (OrderEnum.CostSource.PURCHASE.getCode().equals(view.getSource())) {
+                view.setName(i18nHelper.getMessage("finance.cost-item.system-purchase.name",
+                        "采购成本", locale));
+                view.setDescription(i18nHelper.getMessage("finance.cost-item.system-purchase.description",
+                        "采购验收通过时自动归集的系统成本项", locale));
+            }
+            views.add(view);
+        }
+        Page<CostItemVO> viewPage = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
+        viewPage.setRecords(views);
+        return viewPage;
     }
 
     @Override
@@ -98,6 +120,45 @@ public class CostItemServiceImpl extends ServiceImpl<CostItemMapper, CostItem> i
             throw new BusinessException("finance.cost-item.name-duplicated", "启用范围内已存在同名成本项", e);
         }
         return BeanConvertUtils.convert(this.load(item.getId()), CostItemVO.class);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void initializeSystemPurchaseItem() {
+        CostItem existing = super.baseMapper.selectSystemPurchaseItem();
+        if (existing != null) {
+            boolean enabled = OrderEnum.ConfigStatus.ENABLED.getCode().equals(existing.getStatus());
+            boolean active = !Boolean.TRUE.equals(existing.getIsDeleted());
+            if (enabled && active) {
+                return;
+            }
+            try {
+                super.baseMapper.enableSystemPurchaseItem(existing.getId());
+            } catch (DuplicateKeyException e) {
+                throw new IllegalStateException("系统采购成本项无法启用：已存在同名启用成本项", e);
+            }
+            log.info("系统采购成本项已恢复启用，编号 {}", existing.getId());
+            return;
+        }
+
+        String systemName = "采购成本";
+        LambdaQueryWrapper<CostItem> nameQuery = Wrappers.lambdaQuery();
+        nameQuery.eq(CostItem::getName, systemName);
+        nameQuery.eq(CostItem::getStatus, OrderEnum.ConfigStatus.ENABLED.getCode());
+        boolean conflicted = super.baseMapper.exists(nameQuery);
+        if (conflicted) {
+            throw new IllegalStateException("系统采购成本项未初始化：已存在同名启用人工成本项「采购成本」，请先核实处理");
+        }
+        CostItem item = new CostItem();
+        item.setId(IdWorker.getId());
+        item.setName(systemName);
+        item.setDescription("采购验收通过时自动归集的系统成本项");
+        item.setSource(OrderEnum.CostSource.PURCHASE.getCode());
+        item.setStatus(OrderEnum.ConfigStatus.ENABLED.getCode());
+        item.setVersion(0);
+        item.setIsDeleted(false);
+        super.baseMapper.insert(item);
+        log.info("系统采购成本项初始化完成，编号 {}", item.getId());
     }
 
     @Override

@@ -124,6 +124,8 @@
 
 统一付款主表 `payment_order` 直接保存付款单号、来源（`sourceType`/`sourceId`）、采购归属（`purchaseOrderId`/`revisionId`）、直付阶段（`paymentStage`）、金额、收款对象、收款资料快照、状态（`ACTIVE`/`VOIDED`）与乐观锁版本；不再维护 `purchase_payment` 关联表、`releasedAt` 或 `payableId`。来源枚举：`REIMBURSEMENT`（员工报销）、`PURCHASE`（采购直付）、`COMPENSATION`（F5 订单赔付，支持分笔，见 [F5 契约](f5-problem-compensation-api.md)）、`PAYROLL`（F4 销售工资，仅整单，见 [F4 契约](f4-personnel-payout-api.md)）、`COMMISSION`（F4 代理佣金，仅整单，见 [F4 契约](f4-personnel-payout-api.md)）；直付阶段枚举：`FULL` / `DEPOSIT` / `BALANCE`，已删除 `EMPLOYEE` 阶段，员工报销统一按 `sourceType=REIMBURSEMENT` 判断。
 
+采购直付新生成的阶段付款单（如验收后的尾款）按产品 2026-12-19 确认口径使用供应商当前最新有效收款户名、银行及账号快照；金额、付款对象、批准版本及阶段保持不变。已生成单据仅在供应商保存时明确选择同步且尚未实付时更新，已付事实与历史回执不回溯修改。
+
 | 方法与路径 | 入参/筛选 | 返回 `data` | 说明 |
 | --- | --- | --- | --- |
 | `GET /paymentOrder/list` | `tab`（`ALL`/`EMPLOYEE`/`SUPPLIER`）、`sourceType`、`sourceId`、`purchaseOrderId`、`revisionId`、`paymentStage`、`keyword`、`payeeName`、`payeeId`、`executionStatus`、分页 | `IPage<PaymentOrderVO>` | 以 `payment_order` 为主表的付款汇总；`tab=EMPLOYEE` 或 `sourceType=REIMBURSEMENT` 筛选员工报销，`tab=SUPPLIER` 或 `sourceType=PURCHASE` 筛选供应商直付；不再接受 `payableId`/`stage` |

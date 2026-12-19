@@ -41,4 +41,9 @@ public interface ICostItemService extends IService<CostItem> {
      * 按期望版本启用或停用人工成本项。
      */
     CostItemVO changeStatus(CostItemVO form);
+
+    /**
+     * 确保存在唯一、启用的系统采购成本项，供全新安装及升级库启动时初始化。
+     */
+    void initializeSystemPurchaseItem();
 }

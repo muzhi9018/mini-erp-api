@@ -75,7 +75,6 @@ public class WebsiteProductServiceImpl extends ServiceImpl<WebsiteProductMapper,
         product.setSortOrder(sortOrder == null ? 0 : sortOrder);
         product.setIsShow(false);
         product.setIsRecommended(Boolean.TRUE.equals(query.getIsRecommended()));
-        product.setIsShow(true);
         product.setIsDeleted(false);
         try {
             baseMapper.insert(product);
@@ -485,6 +484,9 @@ public class WebsiteProductServiceImpl extends ServiceImpl<WebsiteProductMapper,
         productQuery.eq(WebsiteProduct::getSlug, slug);
         WebsiteProduct product = baseMapper.selectOne(productQuery);
         Assert.isNull(product, "website.product.not-found", "商品不存在");
+        // 公开详情与公开列表保持一致，隐藏商品不得通过 slug 直接访问。
+        boolean hidden = !Boolean.TRUE.equals(product.getIsShow());
+        Assert.isTrue(hidden, "website.product.not-found", "商品不存在");
 
         SysLocale currentLocale = I18nContext.getCurrentLocale();
         WebsiteProductI18n productI18n = this.findWebsiteProductI18n(product.getId(), currentLocale);

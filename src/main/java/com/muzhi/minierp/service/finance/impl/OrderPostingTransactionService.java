@@ -13,6 +13,7 @@ import com.muzhi.minierp.mapper.finance.FundTransactionMapper;
 import com.muzhi.minierp.mapper.finance.SalesOrderCompletionMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
 import com.muzhi.minierp.model.finance.OrderCostSummary;
+import com.muzhi.minierp.model.finance.OrderPostingExecution;
 import com.muzhi.minierp.model.finance.OrderProfitResult;
 import com.muzhi.minierp.model.finance.OrderSettlementPosting;
 import com.muzhi.minierp.service.finance.FundTimePrecision;
@@ -65,7 +66,7 @@ public class OrderPostingTransactionService {
      * 执行一次手动或自动入账；已成功时直接返回原完结记录，不重复写账或计提。
      */
     @Transactional(rollbackFor = Exception.class)
-    public SalesOrderCompletion execute(Long completionId, Integer expectedVersion,
+    public OrderPostingExecution execute(Long completionId, Integer expectedVersion,
             boolean manual, Long userId, String roleCode) {
         SalesOrderCompletion snapshot = salesOrderCompletionMapper.selectById(completionId);
         Assert.isTrue(snapshot == null, "order.posting.completion-not-found",
@@ -82,7 +83,7 @@ public class OrderPostingTransactionService {
         Assert.isTrue(current == null, "order.posting.completion-not-found",
                 "订单完结记录不存在或已删除");
         if (current.getFundTransactionId() != null) {
-            return current;
+            return new OrderPostingExecution(current, true);
         }
         this.validatePending(current, order, expectedVersion, manual);
         try {
@@ -95,7 +96,7 @@ public class OrderPostingTransactionService {
         Assert.isTrue(completion == null, "order.posting.completion-not-found",
                 "订单完结记录不存在或已删除");
         if (completion.getFundTransactionId() != null) {
-            return completion;
+            return new OrderPostingExecution(completion, true);
         }
         this.validatePending(completion, order, expectedVersion, manual);
         Long accountId = completion.getAccountId();
@@ -169,7 +170,8 @@ public class OrderPostingTransactionService {
         int updated = salesOrderCompletionMapper.update(audit, update);
         Assert.isTrue(updated != 1, "order.posting.version-conflict",
                 "完结记录已更新，请重新读取后重试");
-        return salesOrderCompletionMapper.selectById(completion.getId());
+        SalesOrderCompletion posted = salesOrderCompletionMapper.selectById(completion.getId());
+        return new OrderPostingExecution(posted, false);
     }
 
     private void validatePending(SalesOrderCompletion completion, SalesOrder order,

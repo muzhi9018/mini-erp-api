@@ -1,5 +1,6 @@
 package com.muzhi.minierp.runner;
 
+import com.muzhi.minierp.service.finance.ICostItemService;
 import com.muzhi.minierp.service.system.ISysRoleService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
@@ -20,8 +21,11 @@ public class SystemDefaultDataRunner implements ApplicationRunner {
 
     private final ISysRoleService sysRoleService;
 
+    private final ICostItemService costItemService;
+
     @Override
     public void run(ApplicationArguments args) {
         sysRoleService.initializeDefaultRoles();
+        costItemService.initializeSystemPurchaseItem();
     }
 }

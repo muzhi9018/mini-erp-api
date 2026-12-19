@@ -31,6 +31,7 @@ import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.finance.CompletionCostSnapshot;
 import com.muzhi.minierp.model.finance.CompanyAccountSnapshot;
 import com.muzhi.minierp.model.finance.OrderCostSummary;
+import com.muzhi.minierp.model.finance.OrderPostingExecution;
 import com.muzhi.minierp.model.finance.OrderProfitResult;
 import com.muzhi.minierp.model.sales.SalesOrderChangeSnapshot;
 import com.muzhi.minierp.security.SecurityUtils;
@@ -51,7 +52,6 @@ import com.muzhi.minierp.vo.finance.OrderCompletionEligibilityVO;
 import com.muzhi.minierp.vo.finance.OrderCompletionRevisionVO;
 import com.muzhi.minierp.vo.finance.OrderPostingVO;
 import com.muzhi.minierp.vo.finance.SalesOrderCompletionVO;
-import com.muzhi.minierp.vo.finance.SalesOrderCostVO;
 import com.muzhi.minierp.vo.finance.SalesOrderPostingFailureVO;
 import com.muzhi.minierp.vo.purchase.OrderPurchaseBlockerVO;
 import com.muzhi.minierp.vo.purchase.OrderPurchaseSummaryVO;
@@ -395,14 +395,18 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
         Assert.isTrue(completion == null, "order.completion.not-found", "订单尚未完结或完结记录不存在");
         UserPrincipal user = SecurityUtils.getCurrentUser();
         try {
-            SalesOrderCompletion posted = postingTransactionService.execute(completion.getId(),
+            OrderPostingExecution execution = postingTransactionService.execute(completion.getId(),
                     form.getVersion(), true, user.getId(), user.getRoleCode());
-            return this.toView(order, posted, true);
+            SalesOrderCompletionVO view = this.toView(order, execution.completion(), true);
+            view.setAlreadyPosted(execution.alreadyPosted());
+            return view;
         } catch (OrderPostingException e) {
             boolean alreadyPosted = this.isAlreadyPosted(completion.getId());
             if (alreadyPosted) {
                 SalesOrderCompletion current = super.baseMapper.selectById(completion.getId());
-                return this.toView(order, current, true);
+                SalesOrderCompletionVO view = this.toView(order, current, true);
+                view.setAlreadyPosted(true);
+                return view;
             }
             if (e.isExecutionFailure()) {
                 String reason = this.safeMessage(e, "入账失败，请核对后重试");
@@ -413,7 +417,9 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
         } catch (RuntimeException e) {
             SalesOrderCompletion current = super.baseMapper.selectById(completion.getId());
             if (current != null && current.getFundTransactionId() != null) {
-                return this.toView(order, current, true);
+                SalesOrderCompletionVO view = this.toView(order, current, true);
+                view.setAlreadyPosted(true);
+                return view;
             }
             log.error("订单手动入账失败，完结记录: {}", completion.getId(), e);
             String reason = "入账失败，请核对后重试";
@@ -571,7 +577,7 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
         result.setPreviewVersion(previewVersion);
         result.setAttachmentIds(attachmentIds);
         result.setAttachments(completionAttachmentService.attachmentViews(attachmentIds));
-        result.setCosts(BeanConvertUtils.mapList(costs.getCosts(), SalesOrderCostVO.class));
+        result.setCosts(salesOrderCostService.toDisplayViews(costs.getCosts()));
         result.setReferenceDifferenceAmount(this.difference(order, settlement, referenceRate));
         result.setAccountTitle(account.getTitle());
         result.setAccountNo(account.getAccountNo());
@@ -639,7 +645,7 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
         result.setPreviewVersion(bindingVersion);
         result.setAttachmentIds(attachmentIds);
         result.setAttachments(completionAttachmentService.attachmentViews(attachmentIds));
-        result.setCosts(BeanConvertUtils.mapList(candidateCosts, SalesOrderCostVO.class));
+        result.setCosts(salesOrderCostService.toDisplayViews(candidateCosts));
         result.setReferenceDifferenceAmount(this.difference(order, settlement, referenceRate));
         result.setAccountTitle(account.getTitle());
         result.setAccountNo(account.getAccountNo());
@@ -791,7 +797,7 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
         view.setCanRevise(canRevise);
         if (includeCosts) {
             List<SalesOrderCost> costs = salesOrderCostService.listEffectiveCosts(order.getId());
-            view.setCosts(BeanConvertUtils.mapList(costs, SalesOrderCostVO.class));
+            view.setCosts(salesOrderCostService.toDisplayViews(costs));
         }
         if (finance) {
             List<Long> attachmentIds = completionAttachmentService.activeAttachmentIds(completion.getId());

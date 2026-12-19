@@ -15,6 +15,7 @@ import com.muzhi.minierp.entity.finance.PaymentAccount;
 import com.muzhi.minierp.entity.sales.SalesOrder;
 import com.muzhi.minierp.entity.system.Attachment;
 import com.muzhi.minierp.entity.system.SysUser;
+import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.DefaultRoleEnum;
 import com.muzhi.minierp.enums.OrderEnum;
 import com.muzhi.minierp.enums.OssModelEnum;
@@ -186,6 +187,8 @@ public class SalesOrderPaymentServiceImpl extends ServiceImpl<SalesOrderPaymentM
         Assert.isNull(category, "order.payment.category-invalid", "收款分类无效");
         boolean mismatch = !OrderEnum.PaymentCategory.allowed(method, category);
         Assert.isTrue(mismatch, "order.payment.category-invalid", "收款分类必须匹配订单付款方式");
+        this.validatePaymentAmount(form.getAmount());
+        this.checkReceivableLimit(order, form.getAmount(), BigDecimal.ZERO);
 
         SalesOrderPayment payment = new SalesOrderPayment();
         payment.setId(IdWorker.getId());
@@ -251,6 +254,7 @@ public class SalesOrderPaymentServiceImpl extends ServiceImpl<SalesOrderPaymentM
         Assert.isNull(payment, "order.payment.not-found", "收款记录不存在或已删除");
         this.checkPending(payment, order);
         this.checkVersion(payment, reference);
+        this.checkApprovalReceivableLimit(order, payment.getAmount());
         SalesOrderChangeSnapshot before = changes.snapshot(payment);
 
         LambdaUpdateWrapper<SalesOrderPayment> update = Wrappers.lambdaUpdate();
@@ -468,6 +472,51 @@ public class SalesOrderPaymentServiceImpl extends ServiceImpl<SalesOrderPaymentM
         Assert.isTrue(closed, "order.closed", "订单已取消或完结，不能执行此操作");
     }
 
+    /**
+     * 订单币种应收为上限，已生效与其他待审核收款均占用额度，修改待审时排除自身旧金额。
+     * 提交、直录及修改均在订单行锁内调用，保证并发提交按顺序复核。
+     */
+    private void checkReceivableLimit(SalesOrder order, BigDecimal amount, BigDecimal selfPendingAmount) {
+        BigDecimal receivable = order.getTotalAmount().add(order.getTaxAmount());
+        BigDecimal effectiveTotal = super.baseMapper.selectAmountTotal(order.getId(),
+                OrderEnum.PaymentStatus.EFFECTIVE.getCode());
+        BigDecimal pendingTotal = super.baseMapper.selectAmountTotal(order.getId(),
+                OrderEnum.PaymentStatus.PENDING.getCode());
+        BigDecimal effective = effectiveTotal == null ? BigDecimal.ZERO : effectiveTotal;
+        BigDecimal pending = pendingTotal == null ? BigDecimal.ZERO : pendingTotal;
+        pending = pending.subtract(selfPendingAmount);
+        BigDecimal remaining = receivable.subtract(effective).subtract(pending);
+        this.assertReceivableLimit(amount, remaining);
+    }
+
+    /**
+     * 审核通过时只按已生效金额复核，其他待审不因本次通过而生效，但后续每次通过仍重新校验。
+     */
+    private void checkApprovalReceivableLimit(SalesOrder order, BigDecimal amount) {
+        BigDecimal receivable = order.getTotalAmount().add(order.getTaxAmount());
+        BigDecimal effectiveTotal = super.baseMapper.selectAmountTotal(order.getId(),
+                OrderEnum.PaymentStatus.EFFECTIVE.getCode());
+        BigDecimal effective = effectiveTotal == null ? BigDecimal.ZERO : effectiveTotal;
+        BigDecimal remaining = receivable.subtract(effective);
+        this.assertReceivableLimit(amount, remaining);
+    }
+
+    private void assertReceivableLimit(BigDecimal amount, BigDecimal remaining) {
+        boolean exceeds = amount.compareTo(remaining) > 0;
+        String remainingText = remaining.max(BigDecimal.ZERO)
+                .setScale(2, RoundingMode.HALF_UP).toPlainString();
+        Assert.isTrue(exceeds, "order.payment.amount-exceeds-receivable",
+                "本次收款金额超过订单剩余可收金额 {0}",
+                remainingText);
+    }
+
+    private void validatePaymentAmount(BigDecimal amount) {
+        boolean invalid = amount == null || amount.signum() <= 0
+                || amount.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0
+                || amount.stripTrailingZeros().scale() > 2;
+        Assert.isTrue(invalid, "order.payment.amount-invalid", "收款金额必须大于 0，最多两位小数");
+    }
+
     private void checkVersion(SalesOrderPayment payment, SalesOrderPaymentVO form) {
         boolean stale = !Objects.equals(payment.getVersion(), form.getVersion());
         Assert.isTrue(stale, "order.payment.version-conflict", "收款已更新，请重新核对后审核");
@@ -496,6 +545,8 @@ public class SalesOrderPaymentServiceImpl extends ServiceImpl<SalesOrderPaymentM
         this.checkVersion(payment, form);
         boolean changedCategory = !payment.getCategory().equals(form.getCategory());
         Assert.isTrue(changedCategory, "order.payment.category-invalid", "收款分类不可更改");
+        this.validatePaymentAmount(form.getAmount());
+        this.checkReceivableLimit(order, form.getAmount(), payment.getAmount());
         SalesOrderChangeSnapshot before = changes.snapshot(payment);
 
         List<Long> ids = form.getAttachmentIds();

@@ -26,7 +26,6 @@ import com.muzhi.minierp.vo.finance.CommissionQueryVO;
 import com.muzhi.minierp.vo.finance.SalesCommissionStatVO;
 import com.muzhi.minierp.vo.finance.SalesCommissionTotalVO;
 import com.muzhi.minierp.vo.finance.SalesCommissionVO;
-import com.muzhi.minierp.vo.finance.SalesOrderCostVO;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.security.access.AccessDeniedException;
@@ -301,7 +300,7 @@ public class CommissionQueryServiceImpl implements ICommissionQueryService {
 
     private void fillCosts(SalesCommissionVO view) {
         List<SalesOrderCost> costs = salesOrderCostService.listEffectiveCosts(view.getOrderId());
-        view.setCosts(BeanConvertUtils.mapList(costs, SalesOrderCostVO.class));
+        view.setCosts(salesOrderCostService.toDisplayViews(costs));
     }
 
     private void normalizeSales(SalesCommissionVO view) {

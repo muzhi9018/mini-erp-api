@@ -11,6 +11,7 @@ import com.muzhi.minierp.entity.purchase.PurchaseOrderItem;
 import com.muzhi.minierp.entity.purchase.PurchaseOrder;
 import com.muzhi.minierp.entity.purchase.PurchaseOrderReceipt;
 import com.muzhi.minierp.entity.purchase.PurchaseOrderRevision;
+import com.muzhi.minierp.entity.purchase.Supplier;
 import com.muzhi.minierp.entity.sales.SalesOrder;
 import com.muzhi.minierp.entity.sales.SalesOrderProblem;
 import com.muzhi.minierp.entity.sales.SalesOrderProblemRevision;
@@ -33,6 +34,7 @@ import com.muzhi.minierp.mapper.purchase.PurchaseOrderItemMapper;
 import com.muzhi.minierp.mapper.purchase.PurchaseOrderMapper;
 import com.muzhi.minierp.mapper.purchase.PurchaseOrderReceiptMapper;
 import com.muzhi.minierp.mapper.purchase.PurchaseOrderRevisionMapper;
+import com.muzhi.minierp.mapper.purchase.SupplierMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderProblemMapper;
 import com.muzhi.minierp.mapper.sales.SalesOrderProblemRevisionMapper;
@@ -108,6 +110,8 @@ public class PurchaseSupport {
     private final PurchaseOrderReceiptMapper purchaseOrderReceiptMapper;
 
     private final PurchaseOrderInvoiceMapper purchaseOrderInvoiceMapper;
+
+    private final SupplierMapper supplierMapper;
 
     private final SalesOrderCostMapper salesOrderCostMapper;
 
@@ -1038,9 +1042,19 @@ public class PurchaseSupport {
         paymentOrder.setAmount(amount);
         paymentOrder.setPayeeId(approved.getSupplierId());
         paymentOrder.setPayeeName(approved.getSupplierName());
-        paymentOrder.setAccountName(approved.getAccountName());
-        paymentOrder.setBankName(approved.getBankName());
-        paymentOrder.setAccountNo(approved.getAccountNo());
+        // 新生成的阶段付款单使用供应商当前有效收款资料，已生成及历史付款单快照不回溯。
+        Supplier supplier = supplierMapper.selectById(approved.getSupplierId());
+        String accountName = approved.getAccountName();
+        String bankName = approved.getBankName();
+        String accountNo = approved.getAccountNo();
+        if (supplier != null) {
+            accountName = StringUtils.defaultIfBlank(supplier.getAccountName(), accountName);
+            bankName = StringUtils.defaultIfBlank(supplier.getBankName(), bankName);
+            accountNo = StringUtils.defaultIfBlank(supplier.getAccountNo(), accountNo);
+        }
+        paymentOrder.setAccountName(accountName);
+        paymentOrder.setBankName(bankName);
+        paymentOrder.setAccountNo(accountNo);
         paymentOrder.setStatus(PurchaseEnum.PaymentStatus.ACTIVE.getCode());
         paymentOrder.setVersion(0);
         paymentOrder.setIsDeleted(false);

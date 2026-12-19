@@ -242,7 +242,7 @@ A2 = round6(B × 代理从公司利润分配比例)
 - 不接收金额、账户、提成、利润、附件 ID 或身份字段；实际入账金额、账户、发生时间、凭证只取自锁定的完结记录。
 - 事务顺序：来源锁 → 订单 → 关联采购闭环/来源复核 → 完结记录 → 公司账户；复用 F1 `IFundPostingService.postOrderSettlement` 和统一余额、流水、唯一来源及凭证机制。
 - 成功时同事务：写入唯一 `ORDER_SETTLEMENT` 收入流水（金额 = 服务商实际 CNY 结算金额，零金额也保留零流水）、增加公司账户余额、将已核验结算凭证复制到资金流水附件、重新计算并冻结最终成本/P/S/A1/A2/销售净提成/代理佣金/公司最终利润、回填 `fund_transaction_id`、递增完结版本，更新条件包含 `auto_post_at IS NOT NULL AND fund_transaction_id IS NULL AND version = 旧版本`，影响行数必须为 1。
-- 已成功记录重复提交（含旧版本、响应丢失重试）在鉴权后直接返回当前已入账结果，不重复记账或计提；手动与自动并发也只能有一个成功事务。
+- 已成功记录重复提交（含旧版本、响应丢失重试）在鉴权后直接返回当前已入账结果，不重复记账或计提；手动与自动并发也只能有一个成功事务。`SalesOrderCompletionVO.alreadyPosted` 区分结果：本次新入账为 `false`，此前已入账的幂等重放为 `true`，前端据此显示“已入账，无需重复操作”。
 - 返回 `SalesOrderCompletionVO`（同完结详情，财务视角）。
 
 典型响应字段：
@@ -255,6 +255,7 @@ A2 = round6(B × 代理从公司利润分配比例)
     "orderId": "2193456789012345678",
     "version": 1,
     "postingStatus": "POSTED",
+    "alreadyPosted": false,
     "postingSource": "MANUAL",
     "fundTransactionId": "2193456789012345710",
     "postedAt": "2026-11-10T10:00:00+08:00",
