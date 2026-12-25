@@ -62,4 +62,9 @@ public class QuotationVO extends Quotation {
      * 列表报价结束日期，包含边界
      */
     private LocalDate quotedTo;
+
+    /**
+     * 关联订单 id(已生成订单的报价单才会有)
+     */
+    private Long orderId;
 }

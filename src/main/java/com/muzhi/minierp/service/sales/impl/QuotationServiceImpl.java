@@ -13,6 +13,7 @@ import com.muzhi.minierp.entity.product.ProductSnapshotImage;
 import com.muzhi.minierp.entity.product.ProductSnapshotSpec;
 import com.muzhi.minierp.entity.sales.Quotation;
 import com.muzhi.minierp.entity.sales.QuotationItem;
+import com.muzhi.minierp.entity.sales.SalesOrder;
 import com.muzhi.minierp.enums.CurrencyEnum;
 import com.muzhi.minierp.enums.ProductEnum;
 import com.muzhi.minierp.mapper.product.ProductSnapshotImageMapper;
@@ -20,6 +21,7 @@ import com.muzhi.minierp.mapper.product.ProductSnapshotMapper;
 import com.muzhi.minierp.mapper.product.ProductSnapshotSpecMapper;
 import com.muzhi.minierp.mapper.sales.QuotationItemMapper;
 import com.muzhi.minierp.mapper.sales.QuotationMapper;
+import com.muzhi.minierp.mapper.sales.SalesOrderMapper;
 import com.muzhi.minierp.model.UserPrincipal;
 import com.muzhi.minierp.model.sales.QuotationSkuSelection;
 import com.muzhi.minierp.security.SecurityUtils;
@@ -34,6 +36,7 @@ import com.muzhi.minierp.vo.product.ProductOptionVO;
 import com.muzhi.minierp.vo.product.ProductSnapshotImageVO;
 import com.muzhi.minierp.vo.sales.*;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.resilience.annotation.Retryable;
@@ -67,10 +70,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation> implements IQuotationService {
 
-    /**
-     * 报价业务时间及正式单号的取号时区。
-     */
-    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Taipei");
 
     private final QuotationItemMapper itemMapper;
 
@@ -79,6 +78,8 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
     private final ProductSnapshotImageMapper snapshotImageMapper;
 
     private final ProductSnapshotSpecMapper snapshotSpecMapper;
+
+    private final SalesOrderMapper salesOrderMapper;
 
     private final IAttachmentService attachmentService;
 
@@ -105,7 +106,7 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
     public QuotationVO create(QuotationVO form) {
         Quotation source = this.copySource(form, true);
         QuotationVO header = this.calculate(form, source, false, true);
-        LocalDate numberDate = LocalDate.now(BUSINESS_ZONE);
+        LocalDate numberDate = LocalDate.now();
         super.baseMapper.lockDailySequence(numberDate);
         Integer maximum = super.baseMapper.selectMaxDailySequence(numberDate);
         short sequence = this.nextDailySequence(maximum);
@@ -169,18 +170,30 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
         criteria.like(customer != null, Quotation::getCustomerName, customer);
         criteria.eq(query.getOrderGenerated() != null, Quotation::getOrderGenerated, query.getOrderGenerated());
         if (query.getQuotedFrom() != null) {
-            OffsetDateTime from = query.getQuotedFrom().atStartOfDay(BUSINESS_ZONE).toOffsetDateTime();
+            OffsetDateTime from = query.getQuotedFrom().atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime();
             criteria.ge(Quotation::getQuotedAt, from);
         }
         if (query.getQuotedTo() != null) {
             LocalDate nextDay = query.getQuotedTo().plusDays(1);
-            OffsetDateTime until = nextDay.atStartOfDay(BUSINESS_ZONE).toOffsetDateTime();
+            OffsetDateTime until = nextDay.atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime();
             criteria.lt(Quotation::getQuotedAt, until);
         }
         criteria.orderByDesc(Quotation::getQuotedAt, Quotation::getId);
         Page<Quotation> page = new Page<>(pageNum, pageSize);
         Page<Quotation> result = super.baseMapper.selectPage(page, criteria);
-        return result.convert(this::quotationView);
+        List<Quotation> records = result.getRecords();
+        List<Long> orderGeneratedIds = records.stream().filter(Quotation::getOrderGenerated).map(Quotation::getId).toList();
+        Map<Long, Long> quotationIdMappingOrderIdMap = new HashMap<>(16);
+        if (CollectionUtils.isNotEmpty(orderGeneratedIds)) {
+            LambdaQueryWrapper<SalesOrder> orderQuery = Wrappers.lambdaQuery();
+            orderQuery.select(SalesOrder::getId, SalesOrder::getQuotationId);
+            orderQuery.in(SalesOrder::getQuotationId, orderGeneratedIds);
+            List<SalesOrder> salesOrders = salesOrderMapper.selectList(orderQuery);
+            Map<Long, Long> map = salesOrders.stream().collect(Collectors.toMap(SalesOrder::getQuotationId, SalesOrder::getId, (i1, i2) -> i1));
+            quotationIdMappingOrderIdMap.putAll(map);
+        }
+
+        return result.convert(q -> this.quotationView(q, quotationIdMappingOrderIdMap));
     }
 
     @Override
@@ -500,7 +513,7 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
         header.setTitle(form.getTitle() == null ? "报价单" : form.getTitle().strip());
         OffsetDateTime quotedAt = form.getQuotedAt();
         if (quotedAt == null) {
-            quotedAt = OffsetDateTime.now(BUSINESS_ZONE);
+            quotedAt = OffsetDateTime.now();
         }
         header.setQuotedAt(quotedAt);
         header.setIssuerName(source == null ? issuerProperties.getName() : source.getIssuerName());
@@ -573,9 +586,19 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
         return items;
     }
 
+
+    private QuotationVO quotationView(Quotation header, Map<Long, Long> quotationIdMappingOrderIdMap) {
+        QuotationVO quotationVO = this.quotationView(header);
+        if (quotationIdMappingOrderIdMap != null) {
+            Long orderId = quotationIdMappingOrderIdMap.get(quotationVO.getId());
+            quotationVO.setOrderId(orderId);
+        }
+        return quotationVO;
+    }
+
     private QuotationVO quotationView(Quotation header) {
         QuotationVO result = BeanConvertUtils.convert(header, QuotationVO.class);
-        OffsetDateTime quotedAt = this.businessTime(header.getQuotedAt());
+        OffsetDateTime quotedAt = header.getQuotedAt();
         result.setQuotedAt(quotedAt);
         result.setIssuerLogoUrl(issuerProperties.getLogoUrl());
         BigDecimal originalAmount = this.roundAmount(header.getOriginalAmount());
@@ -679,10 +702,6 @@ public class QuotationServiceImpl extends ServiceImpl<QuotationMapper, Quotation
             imagesBySnapshot.computeIfAbsent(image.getSnapshotId(), id -> new ArrayList<>()).add(view);
         }
         return imagesBySnapshot;
-    }
-
-    private OffsetDateTime businessTime(OffsetDateTime quotedAt) {
-        return quotedAt.atZoneSameInstant(BUSINESS_ZONE).toOffsetDateTime();
     }
 
 }
