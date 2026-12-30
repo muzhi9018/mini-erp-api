@@ -91,6 +91,7 @@ A2 = round6(B × 代理从公司利润分配比例)
 - 权限：订单查询、订单全量查询或订单成本查询；服务按订单数据范围裁剪。
 - 返回 `OrderCompletionEligibilityVO`：
   - `orderId`、`orderNumber`、`orderStatus`、`completable`（Boolean）
+  - `pendingPaymentCount`、`pendingPaymentAmount` 为本单全部未删除且状态为 `PENDING` 的收款笔数及原币金额合计。两项由数据库一起汇总，不依赖收款列表分页。无待审、已完结或已取消时均为 0。待审金额不计入有效收款。
   - `blockers`：`OrderCompletionBlockerVO[]`，每项含 `type`（`ORDER`/`PAYMENT`/`PURCHASE`）、`code`、`message`；采购阻断另带 `purchaseOrderId`、`purchaseNumber`
 - 阻断包含：订单状态不可完结；原币有效收款不足；存在待审核收款；采购未审批、待处理变更、应付未结清、结果待核对付款、验收未通过、核票未完成、来源成本缺失或金额不一致。已按规则取消且无实际业务的采购不进入阻断；无关联采购不阻断。
 - 该接口只读，不锁定或写入订单。

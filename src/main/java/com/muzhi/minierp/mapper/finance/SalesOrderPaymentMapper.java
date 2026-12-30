@@ -3,6 +3,7 @@ package com.muzhi.minierp.mapper.finance;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.muzhi.minierp.entity.finance.SalesOrderPayment;
+import com.muzhi.minierp.vo.finance.OrderCompletionEligibilityVO;
 import com.muzhi.minierp.vo.finance.SalesOrderPaymentVO;
 import org.apache.ibatis.annotations.Param;
 
@@ -33,6 +34,12 @@ public interface SalesOrderPaymentMapper extends BaseMapper<SalesOrderPayment> {
      * 汇总单张订单指定状态的收款金额，用于收齐判断。
      */
     BigDecimal selectAmountTotal(@Param("orderId") Long orderId, @Param("status") String status);
+
+    /**
+     * 一次汇总完结资格所需的待审核收款笔数和原币金额。
+     */
+    OrderCompletionEligibilityVO selectPendingPaymentSummary(@Param("orderId") Long orderId,
+            @Param("pendingStatus") String pendingStatus);
 
     /**
      * 财务审核列表，联表带出订单号、客户、订单状态及录入人。

@@ -47,6 +47,16 @@ public class OrderCompletionRevisionVO implements Serializable {
 
     private SalesOrderChangeSnapshot afterData;
 
+    /**
+     * 修订前公司入账账户名称
+     */
+    private String beforeAccountTitle;
+
+    /**
+     * 修订后公司入账账户名称
+     */
+    private String afterAccountTitle;
+
     private List<AttachmentVO> beforeAttachments;
 
     private List<AttachmentVO> afterAttachments;

@@ -234,6 +234,12 @@ public class PurchaseOrderRevision implements Serializable {
     private String rejectReason;
 
     /**
+     * 审批通过意见
+     */
+    @TableField("review_comment")
+    private String reviewComment;
+
+    /**
      * 乐观锁版本
      */
     @Version

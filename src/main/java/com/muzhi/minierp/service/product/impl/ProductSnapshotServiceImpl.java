@@ -20,10 +20,14 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.StringJoiner;
 
 /**
@@ -162,26 +166,75 @@ public class ProductSnapshotServiceImpl extends ServiceImpl<ProductSnapshotMappe
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ProductSnapshotVO readForDocument(Long snapshotId) {
-        ProductSnapshot snapshot = super.baseMapper.selectById(snapshotId);
-        Assert.isNull(snapshot, "product.snapshot.not-found", "商品快照不存在");
-        ProductSnapshotVO result = BeanConvertUtils.convert(snapshot, ProductSnapshotVO.class);
-        LambdaQueryWrapper<ProductSnapshotSpec> specsQuery = Wrappers.lambdaQuery();
-        specsQuery.eq(ProductSnapshotSpec::getSnapshotId, snapshotId);
-        specsQuery.orderByAsc(ProductSnapshotSpec::getSortOrder, ProductSnapshotSpec::getId);
-        List<ProductSnapshotSpec> specs = productSnapshotSpecMapper.selectList(specsQuery);
-        result.setSpecs(specs);
-        LambdaQueryWrapper<ProductSnapshotImage> imagesQuery = Wrappers.lambdaQuery();
-        imagesQuery.eq(ProductSnapshotImage::getSnapshotId, snapshotId);
-        imagesQuery.orderByAsc(ProductSnapshotImage::getImageSource, ProductSnapshotImage::getSortOrder, ProductSnapshotImage::getId);
-        List<ProductSnapshotImage> images = productSnapshotImageMapper.selectList(imagesQuery);
-        List<ProductSnapshotImageVO> views = BeanConvertUtils.mapList(images, ProductSnapshotImageVO.class);
-        List<Long> attachmentIds = images.stream().map(ProductSnapshotImage::getAttachmentId).toList();
-        Map<Long, String> urls = attachmentService.getAuthorizedUrls(attachmentIds);
-        for (ProductSnapshotImageVO image : views) {
-            image.setUrl(urls.get(image.getAttachmentId()));
-        }
-        result.setImages(views);
+        Assert.isNull(snapshotId, "product.snapshot.not-found", "商品快照不存在");
+        Map<Long, ProductSnapshotVO> snapshots = this.readForDocuments(List.of(snapshotId));
+        ProductSnapshotVO result = snapshots.get(snapshotId);
+        Assert.isNull(result, "product.snapshot.not-found", "商品快照不存在");
         return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Map<Long, ProductSnapshotVO> readForDocuments(Collection<Long> snapshotIds) {
+        Set<Long> uniqueIds = new HashSet<>();
+        if (snapshotIds != null) {
+            for (Long snapshotId : snapshotIds) {
+                if (snapshotId != null) {
+                    uniqueIds.add(snapshotId);
+                }
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            return Map.of();
+        }
+        List<ProductSnapshot> snapshots = super.baseMapper.selectByIds(uniqueIds);
+        Assert.isTrue(snapshots.size() != uniqueIds.size(), "product.snapshot.not-found", "商品快照不存在");
+
+        LambdaQueryWrapper<ProductSnapshotSpec> specsQuery = Wrappers.lambdaQuery();
+        specsQuery.in(ProductSnapshotSpec::getSnapshotId, uniqueIds);
+        specsQuery.orderByAsc(
+                ProductSnapshotSpec::getSnapshotId,
+                ProductSnapshotSpec::getSortOrder,
+                ProductSnapshotSpec::getId
+        );
+        List<ProductSnapshotSpec> specs = productSnapshotSpecMapper.selectList(specsQuery);
+        Map<Long, List<ProductSnapshotSpec>> specsBySnapshot = new HashMap<>();
+        for (ProductSnapshotSpec spec : specs) {
+            specsBySnapshot.computeIfAbsent(spec.getSnapshotId(), key -> new ArrayList<>()).add(spec);
+        }
+
+        LambdaQueryWrapper<ProductSnapshotImage> imagesQuery = Wrappers.lambdaQuery();
+        imagesQuery.in(ProductSnapshotImage::getSnapshotId, uniqueIds);
+        imagesQuery.orderByAsc(
+                ProductSnapshotImage::getSnapshotId,
+                ProductSnapshotImage::getImageSource,
+                ProductSnapshotImage::getSortOrder,
+                ProductSnapshotImage::getId
+        );
+        List<ProductSnapshotImage> images = productSnapshotImageMapper.selectList(imagesQuery);
+        List<ProductSnapshotImageVO> imageViews = BeanConvertUtils.mapList(images, ProductSnapshotImageVO.class);
+        List<Long> attachmentIds = images.stream()
+                .map(ProductSnapshotImage::getAttachmentId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, String> urls = attachmentIds.isEmpty()
+                ? Map.of()
+                : attachmentService.getAuthorizedUrls(attachmentIds);
+        Map<Long, List<ProductSnapshotImageVO>> imagesBySnapshot = new HashMap<>();
+        for (ProductSnapshotImageVO image : imageViews) {
+            image.setUrl(urls.get(image.getAttachmentId()));
+            imagesBySnapshot.computeIfAbsent(image.getSnapshotId(), key -> new ArrayList<>()).add(image);
+        }
+
+        Map<Long, ProductSnapshotVO> results = new HashMap<>();
+        for (ProductSnapshot snapshot : snapshots) {
+            ProductSnapshotVO view = BeanConvertUtils.convert(snapshot, ProductSnapshotVO.class);
+            view.setSpecs(specsBySnapshot.getOrDefault(snapshot.getId(), List.of()));
+            view.setImages(imagesBySnapshot.getOrDefault(snapshot.getId(), List.of()));
+            results.put(snapshot.getId(), view);
+        }
+        return results;
     }
 
     private String categoryPath(ProductCategory category) {

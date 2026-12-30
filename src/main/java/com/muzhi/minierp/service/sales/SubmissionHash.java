@@ -37,15 +37,21 @@ public final class SubmissionHash {
                 lines.add(Arrays.asList(
                         line.getSkuId(), line.getProductVersion(), line.getSkuVersion(),
                         line.getProductName(), line.getSpecification(), line.getUnitName(),
-                        line.getQuantity().stripTrailingZeros(), line.getUnitPrice().stripTrailingZeros(), line.getRemark()
+                        line.getQuantity().stripTrailingZeros(), line.getUnitPrice().stripTrailingZeros(),
+                        SubmissionHash.normalize(line.getDiscountRate()),
+                        SubmissionHash.normalize(line.getDiscountedAmount()), line.getRemark()
                 ));
             }
         }
+        boolean direct = form.getQuotationId() == null;
         List<?> values = Arrays.asList(
                 form.getQuotationId(), form.getQuotationVersion(), form.getCustomerName(),
                 form.getContactName(), form.getContactPhone(), form.getShippingRecipient(),
                 form.getShippingPhone(), form.getShippingAddress(), form.getRemark(), form.getPaymentMethod(),
-                form.getQuotationId() == null ? form.getCurrency() : null, form.getInvoiceType(),
+                direct ? form.getCurrency() : null,
+                direct ? SubmissionHash.normalize(form.getDiscountRate()) : null,
+                direct ? SubmissionHash.normalize(form.getDiscountedAmount()) : null,
+                form.getInvoiceType(),
                 SubmissionHash.normalize(form.getTaxRate()), SubmissionHash.normalize(form.getTaxAmount()), lines
         );
         return SubmissionHash.hash(values);

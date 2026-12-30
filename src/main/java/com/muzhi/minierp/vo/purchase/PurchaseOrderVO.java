@@ -73,6 +73,11 @@ public class PurchaseOrderVO extends PurchaseOrder {
 
     private String rejectReason;
 
+    /**
+     * 首次审批或变更审批通过时的可选意见。
+     */
+    private String reviewComment;
+
     private String costReconcileReason;
 
     // 列表查询筛选字段

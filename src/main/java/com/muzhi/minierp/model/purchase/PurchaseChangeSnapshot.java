@@ -208,6 +208,11 @@ public class PurchaseChangeSnapshot implements Serializable {
     private String reason;
 
     /**
+     * 审批通过意见。
+     */
+    private String reviewComment;
+
+    /**
      * 补充备注。
      */
     private String remark;

@@ -4,9 +4,10 @@
 
 ## 安装
 
-- 空库可直接执行 [schema.sql](sql/schema.sql) 创建 87 张表，也可依次执行 [v1.0.0.sql](sql/v1.0.0.sql)、[v1.1.0.sql](sql/v1.1.0.sql)、[v1.2.0.sql](sql/v1.2.0.sql)、[v1.3.0.sql](sql/v1.3.0.sql)、[v1.4.0.sql](sql/v1.4.0.sql)、[v1.5.0.sql](sql/v1.5.0.sql)、[v1.6.0.sql](sql/v1.6.0.sql) 和 [v1.6.1.sql](sql/v1.6.1.sql)。两种方式任选其一。
-- 已按当前 v1.4.0 建库时，依次执行 v1.5.0（F4 人员发放 5 张表）、v1.6.0（F5 问题订单 5 张表）和 v1.6.1（F5 验收修复：服务商侧原币退款核对 2 张表）。这些脚本只新增表及其索引、约束、注释。
+- 空库可直接执行 [schema.sql](sql/schema.sql) 创建 87 张表，也可依次执行 [v1.0.0.sql](sql/v1.0.0.sql)、[v1.1.0.sql](sql/v1.1.0.sql)、[v1.2.0.sql](sql/v1.2.0.sql)、[v1.3.0.sql](sql/v1.3.0.sql)、[v1.4.0.sql](sql/v1.4.0.sql)、[v1.5.0.sql](sql/v1.5.0.sql)、[v1.6.0.sql](sql/v1.6.0.sql)、[v1.6.1.sql](sql/v1.6.1.sql) 和 [v1.6.2.sql](sql/v1.6.2.sql)。两种方式任选其一。
+- 已按当前 v1.4.0 建库时，依次执行 v1.5.0（F4 人员发放 5 张表）、v1.6.0（F5 问题订单 5 张表）、v1.6.1（F5 验收修复：服务商侧原币退款核对 2 张表）和 v1.6.2（销售问题单权限种子）。
 - [v1.6.2.sql](sql/v1.6.2.sql) 是可重复执行的权限数据种子，为已有菜单的库给 SALES 角色补齐 `sales-manager:sales-order-problem:create` 与 `sales-manager:sales-order-problem:query`；不修改表结构和业务数据。
+- [v1.1.0.sql](sql/v1.1.0.sql) 创建 `sales_order` 时已包含 `original_amount`、`subtotal_amount`、`discount_rate`、`discounted_amount` 及金额、优惠约束。新库无需回填。旧库如缺少这些字段，需单独迁移并回填存量订单。
 - 仅保留 v1.0.0 的 28 张基础表时，确认 59 张业务表均不存在后，从 v1.1.0 起按顺序执行。重建后按[采购存储约定](purchase-storage.md#安装与升级)核对系统采购成本项。
 - 销售订单和采购单专属表分别使用 `sales_order_` 和 `purchase_order_` 前缀。旧库不会自动改名。[手动删表脚本](sql/manual/drop-v1.1-v1.4.sql)仅覆盖 v1.1～v1.4 的新旧表名。已有发放或问题记录的库请勿单独删除其来源表。
 - 各表的最新字段、索引和约束均在首次建表的版本中定义。v1.1.0 已包含采购成本来源唯一索引、完结和修订结构，v1.2.0 已包含资金流水往来对象的长度调整。仅执行后续版本不会更新旧表。
@@ -24,7 +25,7 @@
 | --- | --- | --- |
 | `payment_account` | 财务收款账户配置：标题、账号、户名、银行、分行、状态、版本 | 标题、账号、户名、银行必填；账号及银行代码按文本保存前导零 |
 | `cost_item` | 人工成本项配置及系统采购成本项 | 启用范围内名称唯一；系统采购成本项全表唯一 |
-| `sales_order` | 订单归属、下单时代理与比例快照、客户收货、付款方式、币种、总售价、开票与税金、状态 | 订单号及编号日流水唯一；一张报价最多一张订单；总售价与开票方式共同约束税金 |
+| `sales_order` | 订单归属、下单时代理与比例快照、客户收货、付款方式、币种、原价/小计/整单优惠/总售价、开票与税金、状态 | 订单号及编号日流水唯一；一张报价最多一张订单；整单折扣与手填优惠后金额互斥，0 ≤ 总售价 ≤ 小计 ≤ 原价；总售价与开票方式共同约束税金 |
 | `sales_order_item` | 商品行：系统 SKU 快照行或手动录入行，成交数量、单价、行优惠及金额 | 每行只能二选一来源；手动行必须有名称，系统行必须有快照；金额不超出行原价 |
 | `sales_order_payment` | 逐笔收款：分类、金额、收款时间、账户快照、录入来源、审核结果、补正来源 | 金额大于 0；待审核只能来自销售；审核字段与状态成对出现；被补正的记录唯一 |
 | `sales_order_payment_attachment` | 当前凭证附件关联 | 同一收款同一有效附件唯一，至少一份由应用校验 |
@@ -41,14 +42,14 @@
 
 - `salesperson_id` 是订单访问范围的依据，`create_user` 只记录实际创建账号，两者不能互相替代。
 - 新建时锁定销售员和所关联代理，冻结销售员姓名、比例及 `salesperson_version`。只有启用代理才写入 `agent_id`、姓名、两项分配比例和 `agent_version`，否则这五项均为空，保留原档案关系。工资仅在[团队档案](salesperson-agent-storage.md)维护。
-- 报价转单保存锁定前的 `quotation_version`。整单优惠方式和折扣值从已锁定的来源报价读取，行优惠和最终售价由订单独立保存。
+- 报价转单保存锁定前的 `quotation_version`。直接建单与报价转单均在 `sales_order` 独立保存整单原价（`original_amount`）、整单优惠前小计（`subtotal_amount`）、整单优惠（`discount_rate` / `discounted_amount`）及总售价（`total_amount`），并在 `sales_order_item` 独立保存行原价、行优惠与行成交额。
 - 客户、联系人和收货字段均可留空，按本单独立保存。
 - 商品行优先保存商品快照：系统行只存 `snapshot_id`，名称、规格、单位、图片从快照读取；手动行没有商品或 SKU 关联，名称必填，规格和单位可选。报价转入行另存 `quotation_item_id` 追溯原明细。
 
 ## 编号、金额与状态
 
 - `SO-<年><MM><DD>-<流水>` 按 `Asia/Taipei` 业务日取号，CNY 用公历年、TWD 用民国年。两币种共用当日正整数流水，至少三位，999 后为 1000。Java 流水类型使用 Integer，按编号日取得事务级咨询锁后取最大流水加一，包含已取消订单。报价 QT 仍为每日 1～999。
-- 整单 `currency` 仅为 `CNY` 或 `TWD`，商品行不重复存币种。数量、单价及普通金额均使用 `numeric(20,6)`，整数最多 14 位。行原价、行成交额、总售价、税金及各类成本按业务规则保留到分。
+- 整单 `currency` 仅为 `CNY` 或 `TWD`，商品行不重复存币种。数量、单价及普通金额均使用 `numeric(20,6)`，整数最多 14 位；折扣比例使用 `numeric(5,2)`（0～100，90 表示 9 折）。行原价、行成交额、整单原价、整单小计、整单优惠后金额、总售价、税金及各类成本按业务规则保留到分；数据库校验 `original_amount >= subtotal_amount >= total_amount >= 0` 以及 `discount_rate` 与 `discounted_amount` 互斥。
 - 订单应收不落库，由应用按 `total_amount + tax_amount` 计算：`invoice_type = NONE` 时税金为 0；`TAX_RATE` 时 `tax_rate` 为百分数，数据库校验 `tax_amount = round(total_amount * tax_rate / 100, 2)`；`TAX_AMOUNT` 时直接保存税额且 `tax_rate` 为空。
 - 订单从 `RECEIVING` 随生效收款达到应收进入 `PENDING_COMPLETION`，零应收创建即待完结。完结后为 `COMPLETED`，未完结取消后为 `CANCELLED`。已收订金从收款明细判断。
 - 订单成交条件创建后只读，不提供普通编辑或删除；状态变化不覆盖成交金额、编号和快照。

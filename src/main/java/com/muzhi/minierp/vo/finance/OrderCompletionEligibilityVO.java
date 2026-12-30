@@ -5,6 +5,7 @@ import lombok.Setter;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -36,6 +37,16 @@ public class OrderCompletionEligibilityVO implements Serializable {
      * 订单当前状态，参见 {@link com.muzhi.minierp.enums.OrderEnum.Status}
      */
     private String orderStatus;
+
+    /**
+     * 当前订单的待审核收款笔数（无待审或订单已终态时为 0）
+     */
+    private Integer pendingPaymentCount;
+
+    /**
+     * 当前订单的待审核收款原币金额合计（无待审或订单已终态时为 0）
+     */
+    private BigDecimal pendingPaymentAmount;
 
     /**
      * 当前是否满足全部完结条件

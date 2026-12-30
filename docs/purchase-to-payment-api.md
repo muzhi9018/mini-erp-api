@@ -77,12 +77,16 @@
 | `GET /purchaseOrder/order/items?orderId=` | `orderId` | `List<PurchaseOrderSourceItemVO>` | 返回 SKU 快照 `quantityScale`（无 SKU 为 2），**不返回销售单价** |
 | `POST /purchaseOrder/draft/save` | `PurchaseOrderVO` | `PurchaseOrderVO` | 新建（需 `create`）或编辑（需 `update`）草稿，不分配正式采购单号；关联/换绑销售订单按 ID 升序先锁销售订单再锁采购单，锁后复核归属与未完结/未取消状态 |
 | `POST /purchaseOrder/submit` | `PurchaseOrderVO`（必填 `requestId`） | `PurchaseOrderVO` | 新建提交（需 `create`）、草稿提交或驳回补正（需 `update`）；关联/换绑同样按稳定锁序锁销售订单并复核归属与状态；首次提交按台北日期分配 `PO-YYYYMMDD-0001`（超 9999 自然扩位），驳回补正沿用原号 |
-| `POST /purchaseOrder/approve` | `PurchaseOrderVO`（`id`、`revisionId`、`revisionVersion`、可选 `requestId`） | `PurchaseOrderVO` | 唯一业务审批（兼容首次审批与变更审批），同步递增主单 `version`；不创建独立应付实体；首次通过且有实垫时自动生成一张待核对 `reimbursement_order`；直付按约定生成 `payment_order`（`sourceType=PURCHASE`）。变更审批作废被金额/收款/条件变更替代的未实付旧供应商付款单并按新条件重生成（保留已实付）；仅供应商 ID/名称及明细来源、规格、数量实质未变时才承接验收，金额/单价亦未变时才承接核票；仅员工、垫付金额、费用日期或垫付凭证变化时重新核对报销 |
-| `POST /purchaseOrder/reject` | `PurchaseOrderVO`（`id`、`revisionId`、`revisionVersion`、`rejectReason`） | `PurchaseOrderVO` | 驳回首次提交或采购变更并递增主单 `version`；变更驳回后自动解除下游暂停 |
+| `POST /purchaseOrder/approve` | `PurchaseOrderVO`（`id`、`revisionId`、`revisionVersion`，可选 `orderId`、`reviewComment`、`requestId`） | `PurchaseOrderVO` | 唯一业务审批（兼容首次审批与变更审批），同步递增主单 `version`；不创建独立应付实体；首次通过且有实垫时自动生成一张待核对 `reimbursement_order`；直付按约定生成 `payment_order`（`sourceType=PURCHASE`）。变更审批作废被金额/收款/条件变更替代的未实付旧供应商付款单并按新条件重生成（保留已实付）；仅供应商 ID/名称及明细来源、规格、数量实质未变时才承接验收，金额/单价亦未变时才承接核票；仅员工、垫付金额、费用日期或垫付凭证变化时重新核对报销 |
+| `POST /purchaseOrder/reject` | `PurchaseOrderVO`（`id`、`revisionId`、`revisionVersion`、`rejectReason`，可选 `orderId`） | `PurchaseOrderVO` | 驳回首次提交或采购变更并递增主单 `version`；变更驳回后自动解除下游暂停 |
 | `POST /purchaseOrder/externalNumber/update` | `PurchaseOrderVO`（`id`、`version`、`externalNumber`） | `PurchaseOrderVO` | 单独维护第三方单号，不触发重新审批，记录前后值 |
 | `GET /purchaseOrder/list` | `PurchaseOrderVO` 筛选条件、分页 | `IPage<PurchaseOrderVO>` | 支持关键字、订单号、供应商、审批/验收/核票/核销状态、独立采购、创建时间筛选 |
 | `GET /purchaseOrder/detail?id=` | `id` | `PurchaseOrderVO` | 返回完整版本历史、明细、附件、聚合 `payable`、报销 `reimbursement`（`ReimbursementOrderVO`）、统一付款 `payments`（`List<PaymentOrderVO>`）、验收、票据、成本与闭环阻断 |
 | `GET /purchaseOrder/changes?purchaseOrderId=` | `purchaseOrderId`、分页 | `IPage<PurchaseChangeVO>` | 全链路操作历史 |
+
+从订单详情审批时，打开弹窗再读取单张采购详情，确认 `orderId` 仍与页面订单一致，并使用 `openRevision.id` 和 `openRevision.version`。通过和驳回均可提交页面的 `orderId`，服务在锁内核对当前关联，已解除或不一致时返回 `purchase.order.version-conflict`。采购模块和旧客户端可省略该字段。审批须有 `purchase-manager:purchase-order:review` 且当前角色为财务、管理员或超级管理员。
+
+首次或变更通过可填 `reviewComment`。原文最多 1024 个 Unicode 码点，不允许空字符。去除首尾空白后为空或未传时存为 `NULL`，幂等摘要与旧客户端一致。相同 `requestId` 更改意见或传入与原记录不符的订单 ID 会被拒绝。驳回仍须填 `rejectReason`。通过结果和详情从 `currentRevision.reviewComment`、`revisions[].reviewComment` 读取，历史从 `APPROVE`、`CHANGE_APPROVE` 的 `afterData.reviewComment` 读取，原变更原因仍在 `afterData.reason`。
 
 ## 4. C2 应付聚合、独立报销与统一付款接口
 
@@ -168,8 +172,19 @@ F1 资金退款与更正联动：
 
 | 方法与路径 | 入参 | 返回 `data` | 说明 |
 | --- | --- | --- | --- |
-| `GET /purchaseOrder/order/summary?orderId=` | `orderId` | `OrderPurchaseSummaryVO` | 返回有效关联采购、已取消采购历史、三项进度、已确认成本、`completable` 与 `blockers` |
+| `GET /purchaseOrder/order/summary?orderId=` | `orderId` | `OrderPurchaseSummaryVO` | 按订单可见范围返回 `purchases`、数量与金额汇总、采购维度的 `completable` 和 `blockers`，不返回银行账号 |
 | `GET /purchaseOrder/order/changes?orderId=` | `orderId`、分页 | `IPage<PurchaseChangeVO>` | 订单侧双向回查采购操作及解除关联轨迹 |
+
+汇总金额均为 CNY。列表保留未编号草稿、待审批、已驳回及其他未闭环采购。已取消采购只作历史展示，已解除关联从 `order/changes` 回查，两者均不参与有效采购金额、数量及阻断。原订单已归集的历史来源成本仍保留在 `totalConfirmedCostAmount`。
+
+| 位置 | 字段与口径 |
+| --- | --- |
+| 汇总 | `totalAmount` = `totalApprovedAmount`（仅当前批准总额）+ `totalUnapprovedAmount`（无批准版的预计总额）。原先用 `totalApprovedAmount` 展示全部金额的调用方改读 `totalAmount` |
+| 汇总 | `totalPaidAmount` 为已实付净额，`totalFormalUnpaidAmount` 为逐张已批准采购的剩余未付之和 |
+| 单行 | `createUser` 为采购创建人 ID，`purchaserName` 为创建时姓名快照。归属只辅助显示操作，服务仍校验权限 |
+| 单行 | `revisionStatus`、`totalAmount`、`advanceAmount`（员工垫付）、`directAmount`（公司直付约定额）优先取批准版。变更待审时 `hasPendingChange=true`，拟变更金额不重复计入 |
+| 单行 | `paidAmount` = `companyReimbursedAmount`（已付员工）+ `companyDirectPaidAmount`（已付供应商），按资金流水净额统计。`unpaidAmount` 为正式剩余未付。无批准版时这四项均为 0 |
+| 单行 | `writeoffStatus`、`hasUnknownPayment`、`receiptStatus`、`invoiceStatus` 分别表示核销、结果待核对、验收和核票情况。`confirmedCostAmount` 是已归集成本，`closed` 为整单闭环标志 |
 
 完结阻断门控（`PurchaseCompletionGate`）已作为 `SalesOrderCompletionServiceImpl` 必需构造依赖注入，预览与提交均在销售订单锁内按 ID 升序锁定关联采购复核，且 `SalesOrderMapper.selectFinanceVersion` 生成的 `previewVersion` 已完整覆盖关联 `purchase_order`、`purchase_order_revision`、`reimbursement_order`、`payment_order`（含 `purchase_order_id`/`revision_id`/`payment_stage`/收款快照/状态/版本）、`purchase_order_receipt`、`purchase_order_invoice` 与对应 `fund_transaction`（预览后换票重新核对或调整采购依据均会使旧 `previewVersion` 失效）：
 

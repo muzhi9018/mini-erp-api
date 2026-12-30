@@ -298,9 +298,14 @@ public final class PurchaseValidation {
         PurchaseValidation.id(form.getId());
         PurchaseValidation.id(form.getRevisionId());
         PurchaseValidation.version(form.getRevisionVersion());
+        if (form.getOrderId() != null) {
+            PurchaseValidation.id(form.getOrderId());
+        }
         if (rejecting) {
             PurchaseValidation.required(form.getRejectReason(), 1024, "purchase.order.reject-reason-required",
                     "请填写驳回原因");
+        } else {
+            PurchaseValidation.text(form.getReviewComment(), 1024);
         }
     }
 

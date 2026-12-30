@@ -60,7 +60,8 @@
 {
   "requestId": "9a5de636-690b-4f92-83c6-148491ac7301",
   "paymentMethod": "DEPOSIT_BALANCE",
-  "currency": "TWD",
+  "currency": "CNY",
+  "discountRate": 95,
   "invoiceType": "TAX_RATE",
   "taxRate": 5,
   "customerName": "演示客户",
@@ -76,15 +77,17 @@
       "productVersion": 0,
       "skuVersion": 0,
       "quantity": 2,
-      "unitPrice": 139.00,
+      "unitPrice": 129.345,
+      "discountRate": 90,
       "remark": "依客户要求贴标签"
     },
     {
       "productName": "现场安装服务",
       "specification": "含基础安装",
       "unitName": "次",
-      "quantity": 1,
-      "unitPrice": 80.00
+      "quantity": 1.5,
+      "unitPrice": 80.00,
+      "discountedAmount": 100.00
     }
   ]
 }
@@ -93,7 +96,10 @@
 - 客户名称选填；联系人、联系电话、收货人、收货电话、收货地址选填，最多 64/64/512 字符。备注最多 1024 字符。
 - 整单币种只允许 `CNY`、`TWD`，所有行沿用；不自动换汇。
 - 系统 SKU 行必须提交 `skuId`、`productVersion`、`skuVersion`，保存时冻结当前版本快照；数量精度按快照校验。手动录入行必须填写商品名称，规格和单位选填，不创建商品档案。
-- 每行数量大于 0，最多 14 位整数、6 位小数；成交单价必填、非负，最多 14 位整数、6 位小数。行金额按精确十进制四舍五入至两位后求和。直接建单不保存行优惠。
+- 每行数量大于 0，最多 14 位整数、6 位小数；成交单价必填、非负，最多 14 位整数、6 位小数。
+- 直接建单支持商品行优惠与整单优惠两级优惠，沿用报价单口径：`discountRate` 为 `0`～`100` 应付比例、最多 2 位小数（对应界面 `0`～`10` 折、最多 3 位小数，`90` 表示 9 折、`95` 表示 9.5 折），`discountedAmount` 为该级固定成交额、非负、最多 2 位小数且不得超过该级优惠前金额；同一层级 `discountRate` 与 `discountedAmount` 互斥，均为空表示无优惠。
+- 计算顺序：行原价 `originalAmount = round(unitPrice × quantity, 2)`（HALF_UP）；行成交额 `lineAmount` 对行原价应用行优惠（按比例为 `round(originalAmount × discountRate / 100, 2)`，固定金额取两位）；订单原价 `originalAmount` 为各行原价之和；整单优惠前小计 `subtotalAmount` 为各行 `lineAmount` 之和；订单总售价 `totalAmount` 对 `subtotalAmount` 应用整单优惠；税金与应收均基于优惠后的 `totalAmount` 计算。优惠后应收为 `0` 时初始状态直接进入 `PENDING_COMPLETION`。
+- `requestId` 内容摘要覆盖直接建单的整单及每行 `discountRate`、`discountedAmount`，同标识修改优惠重试按内容冲突拒绝；正式创建后优惠与金额字段完全锁定，`/salesOrder/remark` 不可修改。
 - `paymentMethod`：`DEPOSIT_BALANCE` 订金加尾款、`FULL` 全款、`CASH_ON_DELIVERY` 货到付款。
 - `invoiceType`：`NONE` 不开票（税金为 0，不能提交税金点或非零税额）、`TAX_RATE` 按税金点（`taxRate` 为百分数，0～100，最多两位小数，服务端计算税额）、`TAX_AMOUNT` 直接税额（`taxAmount` 非负，最多两位小数）。
 
@@ -112,9 +118,9 @@
 }
 ```
 
-转单只读取当前账号名下、未生成订单且版本一致的报价；商品行、快照、数量、单价、行优惠、整单优惠及最终报价金额按报价保存值承接，币种取原报价，请求中的 `items`、`currency`、`totalAmount` 被忽略。客户名称、联系人和联系电话、收货地址、备注未提交时沿用原报价，收货人、收货电话及付款、开票信息按本次填写保存。保存成功后报价标记为已生成订单并锁定修改、删除；失败或并发重复提交不会留下半张订单。
+转单只读取当前账号名下、未生成订单且版本一致的报价；商品行、快照、数量、单价、行优惠、整单优惠及最终报价金额按报价保存值承接，币种取原报价，请求中的 `items`、`currency`、`discountRate`、`discountedAmount`、`totalAmount` 均被忽略。客户名称、联系人和联系电话、收货地址、备注未提交时沿用原报价，收货人、收货电话及付款、开票信息按本次填写保存。保存成功后报价标记为已生成订单并锁定修改、删除；失败或并发重复提交不会留下半张订单。
 
-同一张报价最多生成一张订单（唯一索引兜底）。重复提交按「该报价已生成订单」处理。订单明细保留行原价、行折扣或行优惠后金额及行成交额；整单优惠不单独落库，`totalAmount` 直接取原最终报价金额，因此行成交额之和可能高于订单总售价。
+同一张报价最多生成一张订单（唯一索引兜底）。重复提交按「该报价已生成订单」处理。订单明细保留行原价、行折扣或行优惠后金额及行成交额；报价主表的 `originalAmount`、`subtotalAmount`、`discountRate`、`discountedAmount` 与 `totalAmount` 同步落库到 `sales_order` 主表，详情接口同时保留原有 `quotationDiscountRate`、`quotationDiscountedAmount` 字段以兼容既有前端。
 
 ### 单号与状态
 
@@ -142,7 +148,46 @@
 | `grossCommission`、`salespersonAmount`、`agentAmount`、`finalProfitAmount` | 待入账预览或已入账冻结结果 |
 | `hasPostingFailure`、`canRevise`、`canPost`、`canRetryPosting` | 是否存在失败历史及当前角色操作依据 |
 
-`GET /salesOrder/detail` 返回主表业务字段和 `items`。系统商品行通过 `snapshot` 返回冻结的 `ProductSnapshotVO`（名称、规格、单位、图片，`skuId` 取快照来源 SKU），手动录入行使用行上的 `productName`、`specification`、`unitName`。成交金额、快照和历史名称不随当前商品资料变化。详情另补 `creatorName`（实际创建账号）和 `quotationNumber`（报价转入时的正式报价单号）。
+`GET /salesOrder/detail` 返回主表业务字段（含 `originalAmount`、`subtotalAmount`、`discountRate`、`discountedAmount`、`totalAmount`、`taxRate`、`taxAmount`、`receivableAmount`）和 `items`（含 `originalAmount`、`discountRate`、`discountedAmount`、`lineAmount`）。系统商品行通过 `snapshot` 返回冻结的 `ProductSnapshotVO`（名称、规格、单位、图片，`skuId` 取快照来源 SKU），手动录入行使用行上的 `productName`、`specification`、`unitName`。成交金额、快照和历史名称不随当前商品资料变化。详情另补 `creatorName`（实际创建账号），报价转入订单另补 `quotationNumber`（正式报价单号）及向后兼容的 `quotationDiscountRate`、`quotationDiscountedAmount`。
+
+响应金额片段示例（对应上述直接建单请求）：
+
+```json
+{
+  "currency": "CNY",
+  "originalAmount": 378.69,
+  "subtotalAmount": 332.82,
+  "discountRate": 95,
+  "discountedAmount": null,
+  "totalAmount": 316.18,
+  "invoiceType": "TAX_RATE",
+  "taxRate": 5,
+  "taxAmount": 15.81,
+  "receivableAmount": 331.99,
+  "status": "RECEIVING",
+  "items": [
+    {
+      "itemSource": "SKU",
+      "quantity": 2,
+      "unitPrice": 129.345,
+      "originalAmount": 258.69,
+      "discountRate": 90,
+      "discountedAmount": null,
+      "lineAmount": 232.82
+    },
+    {
+      "itemSource": "MANUAL",
+      "productName": "现场安装服务",
+      "quantity": 1.5,
+      "unitPrice": 80,
+      "originalAmount": 120.00,
+      "discountRate": null,
+      "discountedAmount": 100.00,
+      "lineAmount": 100.00
+    }
+  ]
+}
+```
 
 ## 3. 收款接口
 

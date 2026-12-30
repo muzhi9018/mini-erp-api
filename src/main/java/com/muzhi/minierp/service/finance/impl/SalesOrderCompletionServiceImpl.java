@@ -139,7 +139,12 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
         }
         boolean terminal = OrderEnum.Status.COMPLETED.getCode().equals(order.getStatus())
                 || OrderEnum.Status.CANCELLED.getCode().equals(order.getStatus());
-        if (!terminal) {
+        OrderCompletionEligibilityVO result;
+        if (terminal) {
+            result = new OrderCompletionEligibilityVO();
+            result.setPendingPaymentCount(0);
+            result.setPendingPaymentAmount(BigDecimal.ZERO);
+        } else {
             BigDecimal effective = salesOrderPaymentMapper.selectAmountTotal(orderId,
                     OrderEnum.PaymentStatus.EFFECTIVE.getCode());
             BigDecimal received = effective == null ? BigDecimal.ZERO : effective;
@@ -148,10 +153,11 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
                 blockers.add(this.blocker("PAYMENT", "PAYMENT_UNPAID", "原币有效收款尚未达到订单应收",
                         null, null));
             }
-            LambdaQueryWrapper<SalesOrderPayment> pendingQuery = Wrappers.lambdaQuery();
-            pendingQuery.eq(SalesOrderPayment::getOrderId, orderId);
-            pendingQuery.eq(SalesOrderPayment::getStatus, OrderEnum.PaymentStatus.PENDING.getCode());
-            if (salesOrderPaymentMapper.exists(pendingQuery)) {
+            result = salesOrderPaymentMapper.selectPendingPaymentSummary(
+                    orderId,
+                    OrderEnum.PaymentStatus.PENDING.getCode()
+            );
+            if (result.getPendingPaymentCount() > 0) {
                 blockers.add(this.blocker("PAYMENT", "PAYMENT_PENDING_REVIEW",
                         "仍有待审核收款，请先完成审核或驳回", null, null));
             }
@@ -163,7 +169,6 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
                         item.getPurchaseOrderId(), item.getPurchaseNumber()));
             }
         }
-        OrderCompletionEligibilityVO result = new OrderCompletionEligibilityVO();
         result.setOrderId(order.getId());
         result.setOrderNumber(order.getOrderNumber());
         result.setOrderStatus(order.getStatus());
@@ -345,6 +350,7 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
         List<OrderCompletionRevisionVO> views = new ArrayList<>();
         Set<Long> fileIds = new HashSet<>();
         Set<Long> userIds = new HashSet<>();
+        Set<Long> accountIds = new HashSet<>();
         for (SalesOrderChange change : result.getRecords()) {
             OrderCompletionRevisionVO view = new OrderCompletionRevisionVO();
             view.setId(change.getId());
@@ -361,11 +367,21 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
             if (change.getCreateUser() != null) {
                 userIds.add(change.getCreateUser());
             }
-            if (change.getBeforeData() != null && change.getBeforeData().getAttachmentIds() != null) {
-                fileIds.addAll(change.getBeforeData().getAttachmentIds());
+            if (change.getBeforeData() != null) {
+                if (change.getBeforeData().getAttachmentIds() != null) {
+                    fileIds.addAll(change.getBeforeData().getAttachmentIds());
+                }
+                if (change.getBeforeData().getAccountId() != null) {
+                    accountIds.add(change.getBeforeData().getAccountId());
+                }
             }
-            if (change.getAfterData() != null && change.getAfterData().getAttachmentIds() != null) {
-                fileIds.addAll(change.getAfterData().getAttachmentIds());
+            if (change.getAfterData() != null) {
+                if (change.getAfterData().getAttachmentIds() != null) {
+                    fileIds.addAll(change.getAfterData().getAttachmentIds());
+                }
+                if (change.getAfterData().getAccountId() != null) {
+                    accountIds.add(change.getAfterData().getAccountId());
+                }
             }
         }
         Map<Long, AttachmentVO> files = new HashMap<>();
@@ -373,9 +389,12 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
             files.put(file.getId(), file);
         }
         Map<Long, String> names = this.userNames(userIds);
+        Map<Long, Map<Integer, String>> accountTitles = companyAccountService.accountTitleMap(accountIds);
         for (OrderCompletionRevisionVO view : views) {
             view.setBeforeAttachments(this.orderedFiles(view.getBeforeData(), files));
             view.setAfterAttachments(this.orderedFiles(view.getAfterData(), files));
+            view.setBeforeAccountTitle(this.resolveAccountTitle(view.getBeforeData(), accountTitles));
+            view.setAfterAccountTitle(this.resolveAccountTitle(view.getAfterData(), accountTitles));
             if (view.getCreateUser() != null) {
                 view.setCreatorName(names.get(view.getCreateUser()));
             }
@@ -899,6 +918,19 @@ public class SalesOrderCompletionServiceImpl extends ServiceImpl<SalesOrderCompl
             return null;
         }
         return this.userNames(List.of(userId)).get(userId);
+    }
+
+    private String resolveAccountTitle(SalesOrderChangeSnapshot snapshot,
+            Map<Long, Map<Integer, String>> accountTitles) {
+        if (snapshot == null || snapshot.getAccountId() == null) {
+            return null;
+        }
+        Map<Integer, String> byVersion = accountTitles.get(snapshot.getAccountId());
+        if (byVersion == null) {
+            return null;
+        }
+        String title = snapshot.getAccountVersion() == null ? null : byVersion.get(snapshot.getAccountVersion());
+        return title != null ? title : byVersion.get(null);
     }
 
     private List<AttachmentVO> orderedFiles(SalesOrderChangeSnapshot snapshot,

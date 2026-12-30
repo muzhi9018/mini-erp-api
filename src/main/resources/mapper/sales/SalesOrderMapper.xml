@@ -101,4 +101,100 @@
         SELECT 1 FROM pg_advisory_xact_lock(hashtext(CAST(#{userId} AS text)), hashtext(CAST(#{requestId} AS text)))
     </select>
 
+    <sql id="salesOrderListJoinAndWhere">
+        FROM sales_order so
+        LEFT JOIN sales_order_completion soc
+          ON soc.order_id = so.id
+         AND soc.is_deleted = false
+        WHERE so.is_deleted = false
+        <if test="!readAll">
+            <choose>
+                <when test="scopeAgentId != null">
+                    AND so.agent_id = #{scopeAgentId}
+                </when>
+                <when test="scopeSalespersonId != null">
+                    AND so.salesperson_id = #{scopeSalespersonId}
+                </when>
+                <otherwise>
+                    AND 1 = 0
+                </otherwise>
+            </choose>
+        </if>
+        <if test="orderNumber != null and orderNumber != ''">
+            AND STRPOS(LOWER(so.order_number), LOWER(#{orderNumber})) &gt; 0
+        </if>
+        <if test="customerName != null and customerName != ''">
+            AND STRPOS(LOWER(so.customer_name), LOWER(#{customerName})) &gt; 0
+        </if>
+        <if test="query != null">
+            <if test="query.status != null">
+                AND so.status = #{query.status}
+            </if>
+            <if test="query.currency != null">
+                AND so.currency = #{query.currency}
+            </if>
+            <if test="query.paymentMethod != null">
+                AND so.payment_method = #{query.paymentMethod}
+            </if>
+            <if test="query.salespersonId != null">
+                AND so.salesperson_id = #{query.salespersonId}
+            </if>
+            <if test="query.agentId != null">
+                AND so.agent_id = #{query.agentId}
+            </if>
+            <if test="query.postingStatus == 'PENDING_POSTING'">
+                AND so.status = 'COMPLETED'
+                AND soc.id IS NOT NULL
+                AND soc.auto_post_at IS NOT NULL
+                AND soc.fund_transaction_id IS NULL
+            </if>
+            <if test="query.postingStatus == 'FAILED'">
+                AND so.status = 'COMPLETED'
+                AND soc.id IS NOT NULL
+                AND soc.auto_post_at IS NOT NULL
+                AND soc.fund_transaction_id IS NULL
+                AND EXISTS (
+                    SELECT 1
+                    FROM sales_order_posting_failure f
+                    WHERE f.completion_id = soc.id
+                      AND f.is_deleted = false
+                )
+            </if>
+            <if test="query.postingStatus == 'POSTED'">
+                AND so.status = 'COMPLETED'
+                AND soc.id IS NOT NULL
+                AND soc.auto_post_at IS NOT NULL
+                AND soc.fund_transaction_id IS NOT NULL
+            </if>
+        </if>
+        <if test="createdFromTime != null">
+            AND so.gmt_create &gt;= #{createdFromTime}
+        </if>
+        <if test="createdToExclusive != null">
+            AND so.gmt_create &lt; #{createdToExclusive}
+        </if>
+    </sql>
+
+    <select id="selectOrderPage" resultType="com.muzhi.minierp.entity.sales.SalesOrder" useCache="false">
+        SELECT so.*
+        <include refid="salesOrderListJoinAndWhere"/>
+        ORDER BY so.gmt_create DESC, so.id DESC
+    </select>
+
+    <select id="selectOrderStat" resultType="com.muzhi.minierp.vo.sales.SalesOrderStatVO" useCache="false">
+        SELECT COUNT(*) AS total_count,
+               COUNT(*) FILTER (WHERE so.status = 'CANCELLED') AS cancelled_count,
+               COUNT(*) FILTER (WHERE so.status = 'RECEIVING') AS receiving_count,
+               COUNT(*) FILTER (WHERE so.status = 'PENDING_COMPLETION') AS pending_completion_count,
+               COUNT(*) FILTER (WHERE so.status = 'COMPLETED'
+                   AND soc.id IS NOT NULL
+                   AND soc.auto_post_at IS NOT NULL
+                   AND soc.fund_transaction_id IS NULL) AS pending_posting_count,
+               COUNT(*) FILTER (WHERE so.status = 'COMPLETED'
+                   AND soc.id IS NOT NULL
+                   AND soc.auto_post_at IS NOT NULL
+                   AND soc.fund_transaction_id IS NOT NULL) AS posted_count
+        <include refid="salesOrderListJoinAndWhere"/>
+    </select>
+
 </mapper>

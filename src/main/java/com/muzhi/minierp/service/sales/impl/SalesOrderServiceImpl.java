@@ -59,6 +59,7 @@ import com.muzhi.minierp.vo.product.ProductSnapshotVO;
 import com.muzhi.minierp.vo.sales.SalesOrderChangeVO;
 import com.muzhi.minierp.vo.sales.SalesOrderItemVO;
 import com.muzhi.minierp.vo.sales.SalesOrderProblemSummaryVO;
+import com.muzhi.minierp.vo.sales.SalesOrderStatVO;
 import com.muzhi.minierp.vo.sales.SalesOrderVO;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -155,12 +156,39 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
             header.setQuotationVersion(quotation.getVersion());
         }
         List<SalesOrderItem> items = quotation == null ? this.directItems(form) : this.quotationItems(quotation);
-        BigDecimal total = quotation == null ? this.totalOf(items) : quotation.getTotalAmount();
+        BigDecimal originalAmount;
+        BigDecimal subtotalAmount;
+        BigDecimal discountRate;
+        BigDecimal discountedAmount;
+        BigDecimal total;
+        if (quotation == null) {
+            originalAmount = this.originalTotalOf(items);
+            this.checkAmountRange(originalAmount);
+            subtotalAmount = this.totalOf(items);
+            this.checkAmountRange(subtotalAmount);
+            discountRate = form.getDiscountRate();
+            BigDecimal rawDiscounted = form.getDiscountedAmount();
+            discountedAmount = rawDiscounted == null ? null : this.roundAmount(rawDiscounted);
+            total = this.afterDiscount(subtotalAmount, discountRate, rawDiscounted, 0);
+        } else {
+            originalAmount = quotation.getOriginalAmount();
+            subtotalAmount = quotation.getSubtotalAmount();
+            discountRate = quotation.getDiscountRate();
+            discountedAmount = quotation.getDiscountedAmount();
+            total = quotation.getTotalAmount();
+        }
+        Assert.isNull(originalAmount, "order.amount-required", "订单总售价不能为空");
+        Assert.isNull(subtotalAmount, "order.amount-required", "订单总售价不能为空");
         Assert.isNull(total, "order.amount-required", "订单总售价不能为空");
-        boolean overflow = total.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0;
-        Assert.isTrue(overflow, "order.amount-overflow", "订单金额超出支持范围");
+        this.checkAmountRange(originalAmount);
+        this.checkAmountRange(subtotalAmount);
+        this.checkAmountRange(total);
         header.setSource(quotation == null ? OrderEnum.Source.DIRECT.getCode() : OrderEnum.Source.QUOTATION.getCode());
         header.setQuotationId(quotation == null ? null : quotation.getId());
+        header.setOriginalAmount(originalAmount);
+        header.setSubtotalAmount(subtotalAmount);
+        header.setDiscountRate(discountRate);
+        header.setDiscountedAmount(discountedAmount);
         this.applyContent(header, form, quotation, total);
 
         LocalDate numberDate = LocalDate.now(ZoneId.of("Asia/Taipei"));
@@ -287,9 +315,16 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
                 item.setSpecification(input.getSpecification());
                 item.setUnitName(input.getUnitName());
             }
-            BigDecimal original = this.roundAmount(item.getUnitPrice().multiply(item.getQuantity()));
+            BigDecimal unrounded = item.getUnitPrice().multiply(item.getQuantity());
+            BigDecimal original = this.roundAmount(unrounded);
+            this.checkAmountRange(original);
+            BigDecimal lineRate = input.getDiscountRate();
+            BigDecimal rawLineDiscounted = input.getDiscountedAmount();
+            BigDecimal lineAmount = this.afterDiscount(original, lineRate, rawLineDiscounted, position);
             item.setOriginalAmount(original);
-            item.setLineAmount(original);
+            item.setDiscountRate(lineRate);
+            item.setDiscountedAmount(rawLineDiscounted == null ? null : this.roundAmount(rawLineDiscounted));
+            item.setLineAmount(lineAmount);
             items.add(item);
         }
         return items;
@@ -426,6 +461,14 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         Assert.isTrue(updated != 1, "order.quotation-generated", "该报价已生成订单，请刷新后确认");
     }
 
+    private BigDecimal originalTotalOf(List<SalesOrderItem> items) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (SalesOrderItem item : items) {
+            total = total.add(item.getOriginalAmount());
+        }
+        return total;
+    }
+
     private BigDecimal totalOf(List<SalesOrderItem> items) {
         BigDecimal total = BigDecimal.ZERO;
         for (SalesOrderItem item : items) {
@@ -434,44 +477,56 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         return total;
     }
 
+    /**
+     * 计算优惠后的金额，位置为 0 时表示整单。
+     */
+    private BigDecimal afterDiscount(BigDecimal before, BigDecimal rate, BigDecimal fixed, int position) {
+        if (rate != null) {
+            BigDecimal discounted = before.multiply(rate).movePointLeft(2);
+            return this.roundAmount(discounted);
+        }
+        if (fixed == null) {
+            return before;
+        }
+        if (position == 0) {
+            Assert.isTrue(fixed.compareTo(before) > 0, "order.discount-exceeds-amount",
+                    "整单优惠后金额不能超过整单优惠前金额");
+        } else {
+            Assert.isTrue(fixed.compareTo(before) > 0, "order.line-discount-exceeds-amount",
+                    "第 {0} 行的优惠后金额不能超过该行原价", position);
+        }
+        return this.roundAmount(fixed);
+    }
+
+    /**
+     * 数据库金额上界为 14 位整数。
+     */
+    private void checkAmountRange(BigDecimal amount) {
+        boolean overflow = amount.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0;
+        Assert.isTrue(overflow, "order.amount-overflow", "订单金额超出支持范围");
+    }
+
     @Override
     public IPage<SalesOrderVO> list(SalesOrderVO query, Integer pageNum, Integer pageSize) {
-        LambdaQueryWrapper<SalesOrder> criteria = Wrappers.lambdaQuery();
-        if (query == null) {
-            query = new SalesOrderVO();
-        }
-        if (!this.canReadAll()) {
+        SalesOrderVO filter = query == null ? new SalesOrderVO() : query;
+        boolean readAll = this.canReadAll();
+        Long scopeAgentId = null;
+        Long scopeSalespersonId = null;
+        if (!readAll) {
             if (SecurityUtils.currentRole() == DefaultRoleEnum.AGENT) {
-                criteria.eq(SalesOrder::getAgentId, this.currentAgentId());
+                scopeAgentId = this.currentAgentId();
             } else {
-                criteria.eq(SalesOrder::getSalespersonId, this.currentSalespersonId());
+                scopeSalespersonId = this.currentSalespersonId();
             }
         }
-        String orderNumber = StringUtils.trimToNull(query.getOrderNumber());
-        if (orderNumber != null) {
-            criteria.apply("STRPOS(LOWER(order_number), LOWER({0})) > 0", orderNumber);
-        }
-        String customerName = StringUtils.trimToNull(query.getCustomerName());
-        if (customerName != null) {
-            criteria.apply("STRPOS(LOWER(customer_name), LOWER({0})) > 0", customerName);
-        }
-        criteria.eq(query.getStatus() != null, SalesOrder::getStatus, query.getStatus());
-        criteria.eq(query.getCurrency() != null, SalesOrder::getCurrency, query.getCurrency());
-        criteria.eq(query.getPaymentMethod() != null, SalesOrder::getPaymentMethod, query.getPaymentMethod());
-        criteria.eq(query.getSalespersonId() != null, SalesOrder::getSalespersonId, query.getSalespersonId());
-        criteria.eq(query.getAgentId() != null, SalesOrder::getAgentId, query.getAgentId());
-        if (query.getCreatedFrom() != null) {
-            OffsetDateTime from = query.getCreatedFrom().atStartOfDay(ZoneId.of("Asia/Taipei")).toOffsetDateTime();
-            criteria.ge(SalesOrder::getGmtCreate, from);
-        }
-        if (query.getCreatedTo() != null) {
-            LocalDate nextDay = query.getCreatedTo().plusDays(1);
-            OffsetDateTime until = nextDay.atStartOfDay(ZoneId.of("Asia/Taipei")).toOffsetDateTime();
-            criteria.lt(SalesOrder::getGmtCreate, until);
-        }
-        criteria.orderByDesc(SalesOrder::getGmtCreate, SalesOrder::getId);
+        String orderNumber = StringUtils.trimToNull(filter.getOrderNumber());
+        String customerName = StringUtils.trimToNull(filter.getCustomerName());
+        OffsetDateTime createdFromTime = this.startOfDay(filter.getCreatedFrom());
+        OffsetDateTime createdToExclusive = this.nextDayStart(filter.getCreatedTo());
         Page<SalesOrder> page = new Page<>(pageNum, pageSize);
-        Page<SalesOrder> result = super.baseMapper.selectPage(page, criteria);
+        IPage<SalesOrder> result = super.baseMapper.selectOrderPage(
+                page, filter, readAll, scopeSalespersonId, scopeAgentId,
+                orderNumber, customerName, createdFromTime, createdToExclusive);
         List<SalesOrderVO> views = new ArrayList<>();
         for (SalesOrder order : result.getRecords()) {
             views.add(this.orderView(order));
@@ -482,6 +537,46 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         Page<SalesOrderVO> viewPage = new Page<>(pageNum, pageSize, result.getTotal());
         viewPage.setRecords(views);
         return viewPage;
+    }
+
+    @Override
+    public SalesOrderStatVO stat(SalesOrderVO query) {
+        SalesOrderVO filter = query == null ? new SalesOrderVO() : query;
+        boolean readAll = this.canReadAll();
+        Long scopeAgentId = null;
+        Long scopeSalespersonId = null;
+        if (!readAll) {
+            if (SecurityUtils.currentRole() == DefaultRoleEnum.AGENT) {
+                scopeAgentId = this.currentAgentId();
+            } else {
+                scopeSalespersonId = this.currentSalespersonId();
+            }
+        }
+        String orderNumber = StringUtils.trimToNull(filter.getOrderNumber());
+        String customerName = StringUtils.trimToNull(filter.getCustomerName());
+        OffsetDateTime createdFromTime = this.startOfDay(filter.getCreatedFrom());
+        OffsetDateTime createdToExclusive = this.nextDayStart(filter.getCreatedTo());
+        SalesOrderStatVO stat = super.baseMapper.selectOrderStat(
+                filter, readAll, scopeSalespersonId, scopeAgentId,
+                orderNumber, customerName, createdFromTime, createdToExclusive);
+        if (stat == null) {
+            stat = new SalesOrderStatVO();
+            stat.setTotalCount(0L);
+            stat.setCancelledCount(0L);
+            stat.setReceivingCount(0L);
+            stat.setPendingCompletionCount(0L);
+            stat.setPendingPostingCount(0L);
+            stat.setPostedCount(0L);
+        }
+        return stat;
+    }
+
+    private OffsetDateTime startOfDay(LocalDate date) {
+        return date == null ? null : date.atStartOfDay(ZoneId.of("Asia/Taipei")).toOffsetDateTime();
+    }
+
+    private OffsetDateTime nextDayStart(LocalDate date) {
+        return date == null ? null : date.plusDays(1).atStartOfDay(ZoneId.of("Asia/Taipei")).toOffsetDateTime();
     }
 
     @Override
@@ -511,11 +606,15 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
         if (order.getQuotationId() == null) {
             return;
         }
+        view.setQuotationDiscountRate(order.getDiscountRate());
+        view.setQuotationDiscountedAmount(order.getDiscountedAmount());
         Quotation quotation = quotationMapper.selectById(order.getQuotationId());
         if (quotation != null) {
             view.setQuotationNumber(quotation.getQuoteNumber());
-            view.setQuotationDiscountRate(quotation.getDiscountRate());
-            view.setQuotationDiscountedAmount(quotation.getDiscountedAmount());
+            if (view.getQuotationDiscountRate() == null && view.getQuotationDiscountedAmount() == null) {
+                view.setQuotationDiscountRate(quotation.getDiscountRate());
+                view.setQuotationDiscountedAmount(quotation.getDiscountedAmount());
+            }
         }
     }
 
@@ -834,18 +933,30 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
     }
 
     /**
-     * 系统商品行读取冻结快照，手动录入行只使用本单保存的文本。
+     * 系统商品行批量读取冻结快照，手动录入行只使用本单保存的文本。
      */
     private List<SalesOrderItemVO> readItems(Long orderId) {
         LambdaQueryWrapper<SalesOrderItem> query = Wrappers.lambdaQuery();
         query.eq(SalesOrderItem::getOrderId, orderId);
         query.orderByAsc(SalesOrderItem::getSortOrder, SalesOrderItem::getId);
         List<SalesOrderItem> items = salesOrderItemMapper.selectList(query);
+        if (items.isEmpty()) {
+            return List.of();
+        }
+        List<Long> snapshotIds = items.stream()
+                .map(SalesOrderItem::getSnapshotId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, ProductSnapshotVO> snapshots = snapshotIds.isEmpty()
+                ? Map.of()
+                : productSnapshotService.readForDocuments(snapshotIds);
         List<SalesOrderItemVO> views = new ArrayList<>();
         for (SalesOrderItem item : items) {
             SalesOrderItemVO view = BeanConvertUtils.convert(item, SalesOrderItemVO.class);
             if (item.getSnapshotId() != null) {
-                ProductSnapshotVO snapshot = productSnapshotService.readForDocument(item.getSnapshotId());
+                ProductSnapshotVO snapshot = snapshots.get(item.getSnapshotId());
+                Assert.isNull(snapshot, "product.snapshot.not-found", "商品快照不存在");
                 view.setSnapshot(snapshot);
                 view.setSkuId(snapshot.getSourceSkuId());
             }
@@ -1027,6 +1138,27 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalesOrderMapper, SalesOr
     @Override
     public IPage<SalesOrderChangeVO> history(Long orderId, Integer pageNum, Integer pageSize) {
         this.requireReadable(orderId);
-        return changes.history(orderId, pageNum, pageSize);
+        IPage<SalesOrderChangeVO> result = changes.history(orderId, pageNum, pageSize);
+        List<SalesOrderChangeVO> records = result.getRecords();
+        if (records == null || records.isEmpty()) {
+            return result;
+        }
+        Set<Long> userIds = new HashSet<>();
+        for (SalesOrderChangeVO item : records) {
+            if (item.createUser() != null) {
+                userIds.add(item.createUser());
+            }
+        }
+        if (userIds.isEmpty()) {
+            return result;
+        }
+        Map<Long, String> names = new HashMap<>();
+        List<SysUser> users = sysUserMapper.selectByIds(userIds);
+        for (SysUser user : users) {
+            String name = StringUtils.isNotBlank(user.getRealName())
+                    ? user.getRealName() : user.getUsername();
+            names.put(user.getId(), name);
+        }
+        return result.convert(item -> item.withCreatorName(names.get(item.createUser())));
     }
 }

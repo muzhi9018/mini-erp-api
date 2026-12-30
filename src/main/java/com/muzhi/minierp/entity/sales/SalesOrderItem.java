@@ -130,19 +130,19 @@ public class SalesOrderItem implements Serializable {
     private BigDecimal originalAmount;
 
     /**
-     * 报价转入保留的行应付比例，90 表示 9 折，与行优惠后金额互斥
+     * 行应付比例，90 表示 9 折，与行优惠后金额互斥
      */
     @TableField("discount_rate")
     private BigDecimal discountRate;
 
     /**
-     * 报价转入保留的整行优惠后金额，与行折扣互斥
+     * 手填的整行优惠后金额，与行折扣互斥
      */
     @TableField("discounted_amount")
     private BigDecimal discountedAmount;
 
     /**
-     * 应用行优惠后的整行成交额，直接建单与原价相同
+     * 应用行优惠后的整行成交额
      */
     @TableField("line_amount")
     private BigDecimal lineAmount;

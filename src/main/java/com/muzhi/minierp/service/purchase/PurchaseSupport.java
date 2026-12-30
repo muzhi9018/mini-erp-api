@@ -1099,7 +1099,9 @@ public class PurchaseSupport {
         int closedCount = 0;
         int cancelledCount = 0;
         BigDecimal totalApproved = BigDecimal.ZERO;
+        BigDecimal totalUnapproved = BigDecimal.ZERO;
         BigDecimal totalPaid = BigDecimal.ZERO;
+        BigDecimal totalFormalUnpaid = BigDecimal.ZERO;
 
         List<Long> purchaseOrderIds = purchases.stream().map(PurchaseOrder::getId).toList();
         List<PurchaseOrderRevision> allRevisions = this.findRevisionsByOrderIds(purchaseOrderIds);
@@ -1142,20 +1144,25 @@ public class PurchaseSupport {
                 if (Boolean.TRUE.equals(item.getClosed())) {
                     closedCount++;
                 }
-                if (item.getTotalAmount() != null) {
+                if (approved != null) {
                     totalApproved = totalApproved.add(item.getTotalAmount());
-                }
-                if (item.getPaidAmount() != null) {
                     totalPaid = totalPaid.add(item.getPaidAmount());
+                    totalFormalUnpaid = totalFormalUnpaid.add(item.getUnpaidAmount());
+                } else if (item.getTotalAmount() != null) {
+                    totalUnapproved = totalUnapproved.add(item.getTotalAmount());
                 }
             }
         }
 
+        BigDecimal totalAmount = totalApproved.add(totalUnapproved);
         summary.setActivePurchaseCount(activeCount);
         summary.setClosedPurchaseCount(closedCount);
         summary.setCancelledPurchaseCount(cancelledCount);
+        summary.setTotalAmount(totalAmount);
         summary.setTotalApprovedAmount(totalApproved);
+        summary.setTotalUnapprovedAmount(totalUnapproved);
         summary.setTotalPaidAmount(totalPaid);
+        summary.setTotalFormalUnpaidAmount(totalFormalUnpaid);
         summary.setCompletable(allBlockers.isEmpty());
         summary.setBlockers(allBlockers);
         summary.setPurchases(itemSummaries);
@@ -1170,6 +1177,8 @@ public class PurchaseSupport {
         view.setPurchaseOrderId(purchase.getId());
         view.setPurchaseNumber(purchase.getPurchaseNumber());
         view.setExternalNumber(purchase.getExternalNumber());
+        view.setCreateUser(purchase.getCreateUser());
+        view.setPurchaserName(purchase.getPurchaserName());
         boolean cancelled = purchase.getCancelledAt() != null;
         view.setCancelled(cancelled);
         view.setConfirmedCostAmount(confirmedCost == null ? null : confirmedCost.getAmount());
@@ -1179,25 +1188,27 @@ public class PurchaseSupport {
             view.setSupplierId(effectiveLatest.getSupplierId());
             view.setSupplierName(effectiveLatest.getSupplierName());
             view.setRevisionStatus(effectiveLatest.getStatus());
-            view.setTotalAmount(approved != null ? approved.getTotalAmount() : effectiveLatest.getTotalAmount());
+            view.setTotalAmount(effectiveLatest.getTotalAmount());
         }
-        boolean pendingChange = approved != null && open != null
-                && (PurchaseEnum.RevisionStatus.PENDING.getCode().equals(open.getStatus())
-                || PurchaseEnum.RevisionStatus.DRAFT.getCode().equals(open.getStatus()));
+        boolean pendingChange = approved != null && open != null;
         view.setHasPendingChange(pendingChange);
 
-        PurchaseFinancialSummary financials = this.calculatePurchaseFinancials(
-                purchase, approved, payments, stats);
-        BigDecimal paidAmount = financials.getPaidAmount();
-        boolean hasUnknown = Boolean.TRUE.equals(financials.getHasUnknownPayment());
-        BigDecimal baseTotal = approved != null ? approved.getTotalAmount()
-                : (effectiveLatest != null ? effectiveLatest.getTotalAmount() : BigDecimal.ZERO);
-        BigDecimal unpaidAmount = baseTotal.subtract(paidAmount);
-        if (unpaidAmount.signum() < 0) {
-            unpaidAmount = BigDecimal.ZERO;
+        PurchaseFinancialSummary financials = this.calculatePurchaseFinancials(purchase, approved, payments, stats);
+        // 未审批时只展示预计拆分，不产生正式应付和实付。
+        if (approved == null && effectiveLatest != null) {
+            BigDecimal direct = effectiveLatest.getTotalAmount().subtract(effectiveLatest.getAdvanceAmount());
+            view.setAdvanceAmount(effectiveLatest.getAdvanceAmount());
+            view.setDirectAmount(direct);
+        } else {
+            view.setAdvanceAmount(financials.getAdvanceAmount());
+            view.setDirectAmount(financials.getDirectAmount());
         }
+        BigDecimal paidAmount = approved == null ? BigDecimal.ZERO : financials.getPaidAmount();
+        boolean hasUnknown = Boolean.TRUE.equals(financials.getHasUnknownPayment());
         view.setPaidAmount(paidAmount);
-        view.setUnpaidAmount(unpaidAmount);
+        view.setCompanyReimbursedAmount(approved == null ? BigDecimal.ZERO : financials.getCompanyReimbursedAmount());
+        view.setCompanyDirectPaidAmount(approved == null ? BigDecimal.ZERO : financials.getCompanyDirectPaidAmount());
+        view.setUnpaidAmount(approved == null ? BigDecimal.ZERO : financials.getUnpaidAmount());
         view.setHasUnknownPayment(hasUnknown);
         view.setWriteoffStatus(financials.getWriteoffStatus());
 
@@ -1480,6 +1491,7 @@ public class PurchaseSupport {
         snapshot.setDepositAmount(revision.getDepositAmount());
         snapshot.setInvoiceRequired(revision.getInvoiceRequired());
         snapshot.setReason(revision.getChangeReason() != null ? revision.getChangeReason() : revision.getRejectReason());
+        snapshot.setReviewComment(revision.getReviewComment());
         snapshot.setRemark(revision.getRemark());
         snapshot.setAttachmentIds(attachmentIds);
         if (items != null) {

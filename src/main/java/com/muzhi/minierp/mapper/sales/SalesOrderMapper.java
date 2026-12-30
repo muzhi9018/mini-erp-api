@@ -1,10 +1,14 @@
 package com.muzhi.minierp.mapper.sales;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.muzhi.minierp.entity.sales.SalesOrder;
+import com.muzhi.minierp.vo.sales.SalesOrderStatVO;
+import com.muzhi.minierp.vo.sales.SalesOrderVO;
 import org.apache.ibatis.annotations.Param;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**
@@ -41,4 +45,31 @@ public interface SalesOrderMapper extends BaseMapper<SalesOrder> {
      * 按账号和请求键串行处理首次提交与并发重试。
      */
     int lockRequest(@Param("userId") Long userId, @Param("requestId") UUID requestId);
+
+    /**
+     * 按数据权限与筛选条件分页查询订单，支持入账状态筛选。
+     */
+    IPage<SalesOrder> selectOrderPage(
+            IPage<SalesOrder> page,
+            @Param("query") SalesOrderVO query,
+            @Param("readAll") boolean readAll,
+            @Param("scopeSalespersonId") Long scopeSalespersonId,
+            @Param("scopeAgentId") Long scopeAgentId,
+            @Param("orderNumber") String orderNumber,
+            @Param("customerName") String customerName,
+            @Param("createdFromTime") OffsetDateTime createdFromTime,
+            @Param("createdToExclusive") OffsetDateTime createdToExclusive);
+
+    /**
+     * 按与订单列表一致的权限与筛选条件单条聚合统计订单 KPI。
+     */
+    SalesOrderStatVO selectOrderStat(
+            @Param("query") SalesOrderVO query,
+            @Param("readAll") boolean readAll,
+            @Param("scopeSalespersonId") Long scopeSalespersonId,
+            @Param("scopeAgentId") Long scopeAgentId,
+            @Param("orderNumber") String orderNumber,
+            @Param("customerName") String customerName,
+            @Param("createdFromTime") OffsetDateTime createdFromTime,
+            @Param("createdToExclusive") OffsetDateTime createdToExclusive);
 }

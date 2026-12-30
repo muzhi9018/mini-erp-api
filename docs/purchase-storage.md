@@ -6,6 +6,8 @@
 
 空库可直接使用 [schema.sql](sql/schema.sql)，也可按[版本顺序](order-storage.md#安装)重建。分版本建库时，[v1.1.0.sql](sql/v1.1.0.sql) 创建 `sales_order_cost` 表及其 `purchase_order_id` 唯一索引。[v1.3.0.sql](sql/v1.3.0.sql) 新增 F2 采购至付款共 12 张表：`supplier`、`purchase_order`、`purchase_order_revision`、`purchase_order_item`、独立报销表 `reimbursement_order`、统一付款表 `payment_order`、`purchase_order_receipt`、`purchase_order_receipt_item`、`purchase_order_invoice`、`purchase_order_invoice_item`、`purchase_attachment`、`purchase_change`。数据库不保留 `purchase_payable`、`purchase_payment`、`purchase_reimbursement` 表。
 
+[v1.3.0.sql](sql/v1.3.0.sql) 创建 `purchase_order_revision` 时已包含可空的 `review_comment varchar(1024)`。旧库如缺少该列，需单独补列，无需回填。首次与变更审批通过时，意见随版本保存，同一事务写入 `purchase_change.after_data.reviewComment`，与变更原因和驳回原因分开。
+
 保留已有 `sales_order_cost` 表时，v1.3.0 不会补建 `uk_sales_order_cost_purchase_source`。若缺少该索引，先用以下查询核实重复来源，处理后再按 v1.1.0 的定义补建索引。
 
 ```sql

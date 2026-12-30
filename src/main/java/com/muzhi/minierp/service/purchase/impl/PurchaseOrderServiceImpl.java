@@ -386,29 +386,35 @@ public class PurchaseOrderServiceImpl extends ServiceImpl<PurchaseOrderMapper, P
     public PurchaseOrderVO approve(PurchaseOrderVO form) {
         SecurityUtils.requireFinanceRole();
         UserPrincipal reviewer = support.requireUser();
-        String hash = form.getRequestId() == null ? null
-                : PurchaseSubmissionHash.hash(Arrays.asList("APPROVE", form.getId(), form.getRevisionId(),
-                form.getRevisionVersion()));
+        String reviewComment = StringUtils.stripToNull(form.getReviewComment());
+        String hash = null;
+        if (form.getRequestId() != null) {
+            // 无意见时沿用旧客户端的四项摘要，保证历史请求可重放。
+            List<Object> digestValues = new ArrayList<>();
+            digestValues.add("APPROVE");
+            digestValues.add(form.getId());
+            digestValues.add(form.getRevisionId());
+            digestValues.add(form.getRevisionVersion());
+            if (reviewComment != null) {
+                digestValues.add(reviewComment);
+            }
+            hash = PurchaseSubmissionHash.hash(digestValues);
+        }
         PurchaseChange existing = changeService.lockAndCheckRequest(form.getRequestId(), hash);
         if (existing != null) {
+            boolean differentOrder = form.getOrderId() != null && !form.getOrderId().equals(existing.getOrderId());
+            Assert.isTrue(differentOrder, "purchase.request-conflict", "该提交标识已用于其他内容");
             return this.detail(existing.getPurchaseOrderId());
         }
 
         PurchaseLockContext ctx = support.lockPurchaseChain(form.getId());
         PurchaseOrder order = ctx.getPurchaseOrder();
-        Assert.isTrue(order.getCancelledAt() != null, "purchase.order.cancelled", "采购单已取消，不能执行此操作");
-        PurchaseOrderRevision pending = purchaseOrderRevisionMapper.selectForUpdate(form.getRevisionId());
-        boolean invalidRev = pending == null || !order.getId().equals(pending.getPurchaseOrderId());
-        Assert.isTrue(invalidRev, "purchase.order.revision-not-found", "采购审批版本不存在");
-        boolean notPending = !PurchaseEnum.RevisionStatus.PENDING.getCode().equals(pending.getStatus());
-        Assert.isTrue(notPending, "purchase.order.revision-not-pending", "只有待审批版本可以执行通过或驳回");
-        boolean versionConflict = !Objects.equals(pending.getVersion(), form.getRevisionVersion());
-        Assert.isTrue(versionConflict, "purchase.order.revision-version-conflict", "采购审批版本已更新，请重新读取后确认");
+        PurchaseOrderRevision pending = this.lockPendingRevision(order, form);
 
         if (pending.getPreviousRevisionId() == null) {
-            this.approveInitial(ctx, pending, reviewer, form.getRequestId(), hash);
+            this.approveInitial(ctx, pending, reviewer, reviewComment, form.getRequestId(), hash);
         } else {
-            this.approveChange(ctx, pending, reviewer, form.getRequestId(), hash);
+            this.approveChange(ctx, pending, reviewer, reviewComment, form.getRequestId(), hash);
         }
         return this.detail(order.getId());
     }
@@ -420,14 +426,7 @@ public class PurchaseOrderServiceImpl extends ServiceImpl<PurchaseOrderMapper, P
         UserPrincipal reviewer = support.requireUser();
         PurchaseLockContext ctx = support.lockPurchaseChain(form.getId());
         PurchaseOrder order = ctx.getPurchaseOrder();
-        Assert.isTrue(order.getCancelledAt() != null, "purchase.order.cancelled", "采购单已取消，不能执行此操作");
-        PurchaseOrderRevision pending = purchaseOrderRevisionMapper.selectForUpdate(form.getRevisionId());
-        boolean invalidRev = pending == null || !order.getId().equals(pending.getPurchaseOrderId());
-        Assert.isTrue(invalidRev, "purchase.order.revision-not-found", "采购审批版本不存在");
-        boolean notPending = !PurchaseEnum.RevisionStatus.PENDING.getCode().equals(pending.getStatus());
-        Assert.isTrue(notPending, "purchase.order.revision-not-pending", "只有待审批版本可以执行通过或驳回");
-        boolean versionConflict = !Objects.equals(pending.getVersion(), form.getRevisionVersion());
-        Assert.isTrue(versionConflict, "purchase.order.revision-version-conflict", "采购审批版本已更新，请重新读取后确认");
+        PurchaseOrderRevision pending = this.lockPendingRevision(order, form);
 
         List<PurchaseOrderItem> items = support.findRevisionItems(pending.getId());
         List<Long> attachments = attachmentService.listAttachmentIds(PurchaseEnum.AttachmentTarget.ADVANCE, pending.getId());
@@ -840,8 +839,26 @@ public class PurchaseOrderServiceImpl extends ServiceImpl<PurchaseOrderMapper, P
         return this.detail(order.getId());
     }
 
+    /**
+     * 在采购链加锁后复核订单关联，锁定并校验本次通过或驳回的待审版本。
+     */
+    private PurchaseOrderRevision lockPendingRevision(PurchaseOrder order, PurchaseOrderVO form) {
+        Assert.isTrue(order.getCancelledAt() != null, "purchase.order.cancelled", "采购单已取消，不能执行此操作");
+        // 解除关联只递增采购主单版本，旧订单页的审批版本可能仍然有效。
+        boolean unlinked = form.getOrderId() != null && !form.getOrderId().equals(order.getOrderId());
+        Assert.isTrue(unlinked, "purchase.order.version-conflict", "采购单已更新，请重新读取后确认");
+        PurchaseOrderRevision pending = purchaseOrderRevisionMapper.selectForUpdate(form.getRevisionId());
+        boolean invalidRev = pending == null || !order.getId().equals(pending.getPurchaseOrderId());
+        Assert.isTrue(invalidRev, "purchase.order.revision-not-found", "采购审批版本不存在");
+        boolean notPending = !PurchaseEnum.RevisionStatus.PENDING.getCode().equals(pending.getStatus());
+        Assert.isTrue(notPending, "purchase.order.revision-not-pending", "只有待审批版本可以执行通过或驳回");
+        boolean versionConflict = !Objects.equals(pending.getVersion(), form.getRevisionVersion());
+        Assert.isTrue(versionConflict, "purchase.order.revision-version-conflict", "采购审批版本已更新，请重新读取后确认");
+        return pending;
+    }
+
     private void approveInitial(PurchaseLockContext ctx, PurchaseOrderRevision pending, UserPrincipal reviewer,
-            java.util.UUID requestId, String hash) {
+            String reviewComment, java.util.UUID requestId, String hash) {
         PurchaseOrder order = ctx.getPurchaseOrder();
         if (ctx.getSalesOrder() != null) {
             boolean completed = OrderEnum.Status.COMPLETED.getCode().equals(ctx.getSalesOrder().getStatus());
@@ -858,6 +875,7 @@ public class PurchaseOrderServiceImpl extends ServiceImpl<PurchaseOrderMapper, P
         patch.setReviewedBy(reviewer.getId());
         patch.setReviewRoleCode(reviewer.getRoleCode());
         patch.setReviewedAt(OffsetDateTime.now());
+        patch.setReviewComment(reviewComment);
         int updated = purchaseOrderRevisionMapper.updateById(patch);
         Assert.isTrue(updated != 1, "purchase.order.revision-version-conflict", "采购审批版本已更新，请重新读取后确认");
         PurchaseOrderRevision approved = purchaseOrderRevisionMapper.selectById(pending.getId());
@@ -882,7 +900,7 @@ public class PurchaseOrderServiceImpl extends ServiceImpl<PurchaseOrderMapper, P
     }
 
     private void approveChange(PurchaseLockContext ctx, PurchaseOrderRevision pending, UserPrincipal reviewer,
-            java.util.UUID requestId, String hash) {
+            String reviewComment, java.util.UUID requestId, String hash) {
         PurchaseOrder order = ctx.getPurchaseOrder();
         PurchaseOrderRevision oldApproved = ctx.getApprovedRevision();
         Assert.isNull(oldApproved, "purchase.change.not-approved", "原批准版本不存在");
@@ -927,6 +945,7 @@ public class PurchaseOrderServiceImpl extends ServiceImpl<PurchaseOrderMapper, P
         newPatch.setReviewedBy(reviewer.getId());
         newPatch.setReviewRoleCode(reviewer.getRoleCode());
         newPatch.setReviewedAt(OffsetDateTime.now());
+        newPatch.setReviewComment(reviewComment);
         int newUpdated = purchaseOrderRevisionMapper.updateById(newPatch);
         Assert.isTrue(newUpdated != 1, "purchase.order.revision-version-conflict", "待审版本已更新，请重新读取后确认");
         PurchaseOrderRevision newApproved = purchaseOrderRevisionMapper.selectById(pending.getId());

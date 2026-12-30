@@ -149,7 +149,8 @@ CREATE TABLE purchase_order_revision (
     review_role_code     varchar(32),
     reviewed_at          timestamp with time zone,
     reject_reason        varchar(1024),
-    version              integer DEFAULT 0 NOT NULL
+    version              integer DEFAULT 0 NOT NULL,
+    review_comment       varchar(1024)
 );
 
 CREATE UNIQUE INDEX uk_purchase_order_revision_approved
@@ -228,6 +229,7 @@ COMMENT ON COLUMN purchase_order_revision.review_role_code IS '审批时的当�
 COMMENT ON COLUMN purchase_order_revision.reviewed_at IS '审批时间';
 COMMENT ON COLUMN purchase_order_revision.reject_reason IS '驳回原因';
 COMMENT ON COLUMN purchase_order_revision.version IS '乐观锁版本';
+COMMENT ON COLUMN purchase_order_revision.review_comment IS '审批通过意见';
 
 CREATE TABLE purchase_order_item (
     id             bigint NOT NULL PRIMARY KEY,

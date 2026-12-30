@@ -47,14 +47,29 @@ public class OrderPurchaseSummaryVO implements Serializable {
     private Integer cancelledPurchaseCount;
 
     /**
-     * 有效关联采购已批准总额合计。
+     * 全部有效关联采购金额合计（含已审批正式金额与未审批预计金额）。
+     */
+    private BigDecimal totalAmount;
+
+    /**
+     * 仅已审批（存在 APPROVED 版本）有效关联采购的批准总额合计。
      */
     private BigDecimal totalApprovedAmount;
+
+    /**
+     * 未审批（DRAFT/PENDING/REJECTED）有效关联采购预计金额合计。
+     */
+    private BigDecimal totalUnapprovedAmount;
 
     /**
      * 有效关联采购已实付净额合计。
      */
     private BigDecimal totalPaidAmount;
+
+    /**
+     * 仅已审批有效关联采购的正式剩余未付合计。
+     */
+    private BigDecimal totalFormalUnpaidAmount;
 
     /**
      * 本订单已归集的采购来源成本合计。

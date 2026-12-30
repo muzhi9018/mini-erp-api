@@ -1177,7 +1177,11 @@ CREATE TABLE sales_order (
     cancel_reason               varchar(1024),
     cancelled_by                bigint,
     cancel_role_code            varchar(32),
-    cancelled_at                timestamp with time zone
+    cancelled_at                timestamp with time zone,
+    original_amount             numeric(20,6) NOT NULL,
+    subtotal_amount             numeric(20,6) NOT NULL,
+    discount_rate               numeric(5,2),
+    discounted_amount           numeric(20,6)
 );
 
 CREATE UNIQUE INDEX uk_sales_order_order_number
@@ -1221,8 +1225,17 @@ ALTER TABLE sales_order
     );
 
 ALTER TABLE sales_order
-    ADD CONSTRAINT ck_sales_order_total_amount CHECK (
-        total_amount >= 0 AND total_amount <> 'NaN'
+    ADD CONSTRAINT ck_sales_order_amounts CHECK (
+        original_amount >= 0 AND original_amount <> 'NaN'
+        AND subtotal_amount BETWEEN 0 AND original_amount
+        AND total_amount BETWEEN 0 AND subtotal_amount
+    );
+
+ALTER TABLE sales_order
+    ADD CONSTRAINT ck_sales_order_discount CHECK (
+        (discount_rate IS NULL OR discounted_amount IS NULL)
+        AND (discount_rate IS NULL OR discount_rate BETWEEN 0 AND 100)
+        AND (discounted_amount IS NULL OR discounted_amount BETWEEN 0 AND subtotal_amount)
     );
 
 ALTER TABLE sales_order
@@ -1316,7 +1329,7 @@ COMMENT ON COLUMN sales_order.shipping_address IS '本单收货地址';
 COMMENT ON COLUMN sales_order.remark IS '订单备注，纯文本，保留换行';
 COMMENT ON COLUMN sales_order.payment_method IS '付款方式：DEPOSIT_BALANCE=订金加尾款，FULL=全款，CASH_ON_DELIVERY=货到付款';
 COMMENT ON COLUMN sales_order.currency IS '整单售价及收款币种：CNY=人民币，TWD=新台币，禁止混币';
-COMMENT ON COLUMN sales_order.total_amount IS '订单总售价；直接建单为各行成交额合计，报价转入为原最终报价金额';
+COMMENT ON COLUMN sales_order.total_amount IS '应用整单优惠后的订单总售价（不含税）；报价转入与原最终报价金额一致';
 COMMENT ON COLUMN sales_order.invoice_type IS '开票选择：NONE=不开票，TAX_RATE=按税金点，TAX_AMOUNT=直接税额';
 COMMENT ON COLUMN sales_order.tax_rate IS '按税金点开票时的百分数，5 表示 5%，其他方式为空';
 COMMENT ON COLUMN sales_order.tax_amount IS '订单税金，使用订单币种，不开票时为 0；订单应收由总售价加税金在应用内计算';
@@ -1332,6 +1345,10 @@ COMMENT ON COLUMN sales_order.cancel_reason IS '取消原因，取消后不可�
 COMMENT ON COLUMN sales_order.cancelled_by IS '取消操作人系统用户 ID';
 COMMENT ON COLUMN sales_order.cancel_role_code IS '取消时的当前角色编码';
 COMMENT ON COLUMN sales_order.cancelled_at IS '取消时间，后续备注修改不覆盖';
+COMMENT ON COLUMN sales_order.original_amount IS '各行原价合计';
+COMMENT ON COLUMN sales_order.subtotal_amount IS '各行成交额合计，即整单优惠前金额';
+COMMENT ON COLUMN sales_order.discount_rate IS '整单应付比例，90 表示 9 折，与整单优惠后金额互斥';
+COMMENT ON COLUMN sales_order.discounted_amount IS '手填的整单优惠后金额，与整单折扣互斥';
 
 CREATE TABLE sales_order_item (
     id                bigint NOT NULL PRIMARY KEY,
@@ -1413,9 +1430,9 @@ COMMENT ON COLUMN sales_order_item.unit_name IS '手动录入的计量单位名�
 COMMENT ON COLUMN sales_order_item.quantity IS '成交数量，大于 0，最多六位小数，系统行按快照数量精度校验';
 COMMENT ON COLUMN sales_order_item.unit_price IS '成交单价，使用订单币种，允许 0，最多六位小数';
 COMMENT ON COLUMN sales_order_item.original_amount IS '单价乘以数量后四舍五入至两位的行原价';
-COMMENT ON COLUMN sales_order_item.discount_rate IS '报价转入保留的行应付比例，90 表示 9 折，与行优惠后金额互斥';
-COMMENT ON COLUMN sales_order_item.discounted_amount IS '报价转入保留的整行优惠后金额，与行折扣互斥';
-COMMENT ON COLUMN sales_order_item.line_amount IS '应用行优惠后的整行成交额，直接建单与原价相同';
+COMMENT ON COLUMN sales_order_item.discount_rate IS '行应付比例，90 表示 9 折，与行优惠后金额互斥';
+COMMENT ON COLUMN sales_order_item.discounted_amount IS '手填的整行优惠后金额，与行折扣互斥';
+COMMENT ON COLUMN sales_order_item.line_amount IS '应用行优惠后的整行成交额';
 COMMENT ON COLUMN sales_order_item.remark IS '商品行备注，纯文本';
 COMMENT ON COLUMN sales_order_item.sort_order IS '商品行展示顺序，同值时按主键排序';
 

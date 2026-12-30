@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.muzhi.minierp.entity.sales.SalesOrder;
 import com.muzhi.minierp.vo.sales.SalesOrderChangeVO;
+import com.muzhi.minierp.vo.sales.SalesOrderStatVO;
 import com.muzhi.minierp.vo.sales.SalesOrderVO;
 
 /**
@@ -25,6 +26,11 @@ public interface ISalesOrderService extends IService<SalesOrder> {
      * 按权限和筛选分页查询订单，附带同币种已生效及待审核收款合计。
      */
     IPage<SalesOrderVO> list(SalesOrderVO query, Integer pageNum, Integer pageSize);
+
+    /**
+     * 按与订单列表相同的权限和筛选条件汇总各状态及入账进度数量。
+     */
+    SalesOrderStatVO stat(SalesOrderVO query);
 
     /**
      * 读取授权范围内的订单详情，系统商品行带出历史快照。

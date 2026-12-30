@@ -55,6 +55,7 @@ public final class SalesOrderValidation {
                 SalesOrderValidation.item(items.get(index), index + 1);
             }
             SalesOrderValidation.currency(form.getCurrency(), true);
+            SalesOrderValidation.discount(form.getDiscountRate(), form.getDiscountedAmount(), 0);
         }
         SalesOrderValidation.text(form.getCustomerName(), 256);
         SalesOrderValidation.text(form.getContactName(), 64);
@@ -77,6 +78,10 @@ public final class SalesOrderValidation {
         }
         if (query.getStatus() != null) {
             Assert.isNull(OrderEnum.Status.ofCode(query.getStatus()), "order.status-invalid", "订单状态无效");
+        }
+        if (query.getPostingStatus() != null) {
+            Assert.isNull(OrderEnum.PostingFilter.ofCode(query.getPostingStatus()),
+                    "order.posting-status-invalid", "入账状态无效");
         }
         if (query.getPaymentMethod() != null) {
             Assert.isNull(OrderEnum.PaymentMethod.ofCode(query.getPaymentMethod()), "order.payment-method-invalid", "付款方式无效");
@@ -156,7 +161,28 @@ public final class SalesOrderValidation {
                 || unitPrice.stripTrailingZeros().scale() > 6;
         Assert.isTrue(invalidPrice, "order.unit-price-invalid",
                 "第 {0} 行的成交单价必须填写，不能为负，最多 14 位整数和 6 位小数", position);
+        SalesOrderValidation.discount(item.getDiscountRate(), item.getDiscountedAmount(), position);
         SalesOrderValidation.text(item.getRemark(), 1024);
+    }
+
+    /**
+     * 校验整单或商品行优惠，位置为 0 表示整单。
+     */
+    private static void discount(BigDecimal rate, BigDecimal amount, int position) {
+        boolean conflicting = rate != null && amount != null;
+        boolean invalidRate = rate != null && (rate.signum() < 0
+                || rate.compareTo(BigDecimal.valueOf(100)) > 0 || rate.scale() > 2);
+        boolean invalidAmount = amount != null && (amount.signum() < 0
+                || amount.compareTo(CurrencyEnum.AMOUNT_UPPER_EXCLUSIVE) >= 0 || amount.scale() > 2);
+        boolean invalid = conflicting || invalidRate || invalidAmount;
+        if (position == 0) {
+            Assert.isTrue(invalid, "order.discount-invalid",
+                    "请选择一种整单优惠方式。折扣比例为 0 至 100，优惠后金额不能为负，两者最多两位小数");
+        } else {
+            Assert.isTrue(invalid, "order.line-discount-invalid",
+                    "第 {0} 行的优惠有误。请选择一种优惠方式，折扣比例为 0 至 100，优惠后金额不能为负，两者最多两位小数",
+                    position);
+        }
     }
 
     /**

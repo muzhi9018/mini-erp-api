@@ -4,6 +4,9 @@ import com.baomidou.mybatisplus.extension.service.IService;
 import com.muzhi.minierp.entity.product.ProductSnapshot;
 import com.muzhi.minierp.vo.product.ProductSnapshotVO;
 
+import java.util.Collection;
+import java.util.Map;
+
 /**
  * <p>
  * 商品快照业务通过获取或创建及读取方法处理
@@ -30,4 +33,13 @@ public interface IProductSnapshotService extends IService<ProductSnapshot> {
      * 此方法仅供已鉴权的单据服务调用，不可直接作为商品 HTTP 查询入口。
      */
     ProductSnapshotVO readForDocument(Long snapshotId);
+
+    /**
+     * 单据服务确认当前用户可读关联单据后，批量读取冻结资料。
+     * 此方法仅供已鉴权的单据服务调用，不可直接作为商品 HTTP 查询入口。
+     *
+     * @param snapshotIds 商品快照 ID 集合
+     * @return 按快照 ID 索引的冻结资料映射
+     */
+    Map<Long, ProductSnapshotVO> readForDocuments(Collection<Long> snapshotIds);
 }

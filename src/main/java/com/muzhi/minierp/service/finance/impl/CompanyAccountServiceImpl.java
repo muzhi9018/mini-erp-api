@@ -35,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -271,6 +272,36 @@ public class CompanyAccountServiceImpl extends ServiceImpl<CompanyAccountMapper,
         query.last("LIMIT 1");
         CompanyAccountChange change = companyAccountChangeMapper.selectOne(query);
         return change == null ? null : change.getAfterData();
+    }
+
+    @Override
+    public Map<Long, Map<Integer, String>> accountTitleMap(Collection<Long> accountIds) {
+        if (accountIds == null || accountIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> ids = accountIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Map<Integer, String>> result = new HashMap<>();
+        LambdaQueryWrapper<CompanyAccountChange> changeQuery = Wrappers.lambdaQuery();
+        changeQuery.in(CompanyAccountChange::getAccountId, ids);
+        List<CompanyAccountChange> changes = companyAccountChangeMapper.selectList(changeQuery);
+        for (CompanyAccountChange change : changes) {
+            CompanyAccountSnapshot data = change.getAfterData();
+            if (data != null && data.getTitle() != null) {
+                result.computeIfAbsent(change.getAccountId(), key -> new HashMap<>())
+                        .put(change.getAccountVersion(), data.getTitle());
+            }
+        }
+        List<CompanyAccount> accounts = super.baseMapper.selectByIds(ids);
+        for (CompanyAccount account : accounts) {
+            if (account.getTitle() != null) {
+                result.computeIfAbsent(account.getId(), key -> new HashMap<>())
+                        .put(null, account.getTitle());
+            }
+        }
+        return result;
     }
 
     @Override

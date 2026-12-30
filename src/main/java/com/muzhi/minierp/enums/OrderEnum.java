@@ -453,4 +453,47 @@ public interface OrderEnum {
             this.name = name;
         }
     }
+
+    /**
+     * 订单列表入账状态筛选口径
+     */
+    @Getter
+    enum PostingFilter {
+
+        /**
+         * 已完结待入账
+         */
+        PENDING_POSTING("PENDING_POSTING", "已完结待入账"),
+
+        /**
+         * 待入账且存在入账失败记录
+         */
+        FAILED("FAILED", "入账失败待重试"),
+
+        /**
+         * 已入账
+         */
+        POSTED("POSTED", "已入账");
+
+        private final String code;
+
+        private final String name;
+
+        PostingFilter(String code, String name) {
+            this.code = code;
+            this.name = name;
+        }
+
+        /**
+         * 未知筛选值返回空。
+         */
+        public static PostingFilter ofCode(String code) {
+            for (PostingFilter filter : values()) {
+                if (filter.getCode().equals(code)) {
+                    return filter;
+                }
+            }
+            return null;
+        }
+    }
 }

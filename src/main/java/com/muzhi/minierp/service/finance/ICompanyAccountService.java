@@ -11,6 +11,7 @@ import com.muzhi.minierp.vo.finance.CompanyAccountBalanceVO;
 import com.muzhi.minierp.vo.finance.CompanyAccountVO;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -75,6 +76,11 @@ public interface ICompanyAccountService extends IService<CompanyAccount> {
      * 按指定版本读取公司账户完整资料快照，供历史记录回查，不读取当前余额。
      */
     CompanyAccountSnapshot snapshot(Long accountId, Integer accountVersion);
+
+    /**
+     * 批量读取公司账户各版本快照名称及当前账户名称（版本为空键表示当前名称），供修订历史回填。
+     */
+    Map<Long, Map<Integer, String>> accountTitleMap(Collection<Long> accountIds);
 
     /**
      * 按账户 ID 升序锁定公司账户，保持统一资金记账的加锁顺序。

@@ -25,6 +25,13 @@
         WHERE is_deleted = false AND order_id = #{orderId} AND status = #{status}
     </select>
 
+    <select id="selectPendingPaymentSummary" resultType="com.muzhi.minierp.vo.finance.OrderCompletionEligibilityVO" useCache="false">
+        SELECT COUNT(*) AS pending_payment_count,
+               COALESCE(SUM(amount), 0) AS pending_payment_amount
+        FROM sales_order_payment
+        WHERE is_deleted = false AND order_id = #{orderId} AND status = #{pendingStatus}
+    </select>
+
     <select id="selectReviewPage" resultType="com.muzhi.minierp.vo.finance.SalesOrderPaymentVO" useCache="false">
         SELECT p.*,
                o.order_number,

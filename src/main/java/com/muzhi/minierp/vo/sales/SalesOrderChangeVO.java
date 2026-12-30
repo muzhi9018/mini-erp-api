@@ -22,6 +22,7 @@ public record SalesOrderChangeVO(
         Integer targetVersion,
         String action,
         Long createUser,
+        String creatorName,
         String operatorRoleCode,
         OffsetDateTime gmtCreate,
         String beforeRemark,
@@ -31,4 +32,16 @@ public record SalesOrderChangeVO(
         SalesOrderPaymentVO beforePayment,
         SalesOrderPaymentVO afterPayment
 ) {
+
+    /**
+     * 补充操作人姓名。
+     */
+    public SalesOrderChangeVO withCreatorName(String creatorName) {
+        return new SalesOrderChangeVO(
+                this.id, this.orderId, this.targetType, this.targetId,
+                this.targetVersion, this.action, this.createUser, creatorName,
+                this.operatorRoleCode, this.gmtCreate, this.beforeRemark, this.afterRemark,
+                this.statusBeforeCancel, this.cancelReason, this.beforePayment, this.afterPayment
+        );
+    }
 }

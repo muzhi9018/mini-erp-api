@@ -206,7 +206,31 @@ public class SalesOrder implements Serializable {
     private String currency;
 
     /**
-     * 订单总售价；直接建单为各行成交额合计，报价转入为原最终报价金额
+     * 各行原价合计
+     */
+    @TableField("original_amount")
+    private BigDecimal originalAmount;
+
+    /**
+     * 各行成交额合计，即整单优惠前金额
+     */
+    @TableField("subtotal_amount")
+    private BigDecimal subtotalAmount;
+
+    /**
+     * 整单应付比例，90 表示 9 折，与整单优惠后金额互斥
+     */
+    @TableField("discount_rate")
+    private BigDecimal discountRate;
+
+    /**
+     * 手填的整单优惠后金额，与整单折扣互斥
+     */
+    @TableField("discounted_amount")
+    private BigDecimal discountedAmount;
+
+    /**
+     * 应用整单优惠后的订单总售价（不含税）；报价转入与原最终报价金额一致
      */
     @TableField("total_amount")
     private BigDecimal totalAmount;

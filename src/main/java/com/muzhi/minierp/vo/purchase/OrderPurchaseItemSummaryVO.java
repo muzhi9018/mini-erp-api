@@ -31,6 +31,16 @@ public class OrderPurchaseItemSummaryVO implements Serializable {
 
     private String externalNumber;
 
+    /**
+     * 采购单创建人（采购人）系统用户 ID，用于判断维护归属。
+     */
+    private Long createUser;
+
+    /**
+     * 创建采购单时保存的采购人姓名快照。
+     */
+    private String purchaserName;
+
     private Long supplierId;
 
     private String supplierName;
@@ -41,8 +51,31 @@ public class OrderPurchaseItemSummaryVO implements Serializable {
 
     private BigDecimal totalAmount;
 
+    /**
+     * 当前有效版本（已批准优先，否则最新待审/草稿/驳回版本）的员工垫付金额（CNY）。
+     */
+    private BigDecimal advanceAmount;
+
+    /**
+     * 当前有效版本的公司直付供应商金额（totalAmount - advanceAmount）。
+     */
+    private BigDecimal directAmount;
+
     private BigDecimal paidAmount;
 
+    /**
+     * 公司实际已付员工报销净额（统计 REIMBURSEMENT 来源付款单实付净额），未审批采购为 0。
+     */
+    private BigDecimal companyReimbursedAmount;
+
+    /**
+     * 公司实际直付供应商净额（统计 PURCHASE 来源付款单实付净额），未审批采购为 0。
+     */
+    private BigDecimal companyDirectPaidAmount;
+
+    /**
+     * 正式剩余未付金额，未审批采购固定返回 0，不计入正式应付。
+     */
     private BigDecimal unpaidAmount;
 
     private String writeoffStatus;

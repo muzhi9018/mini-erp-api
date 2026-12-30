@@ -127,7 +127,7 @@ public class SalesOrderChangeRecorder {
         }
         return new SalesOrderChangeVO(
                 change.getId(), change.getOrderId(), change.getTargetType(), change.getTargetId(),
-                change.getTargetVersion(), change.getAction(), change.getCreateUser(),
+                change.getTargetVersion(), change.getAction(), change.getCreateUser(), null,
                 change.getOperatorRoleCode(), change.getGmtCreate(),
                 remark && before != null ? before.getRemark() : null,
                 remark && after != null ? after.getRemark() : null,

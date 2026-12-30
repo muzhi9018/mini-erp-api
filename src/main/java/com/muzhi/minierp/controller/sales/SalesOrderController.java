@@ -10,6 +10,7 @@ import com.muzhi.minierp.vo.product.ProductOptionVO;
 import com.muzhi.minierp.vo.product.ProductQueryVO;
 import com.muzhi.minierp.vo.sales.SalesOrderChangeVO;
 import com.muzhi.minierp.vo.sales.SalesOrderItemVO;
+import com.muzhi.minierp.vo.sales.SalesOrderStatVO;
 import com.muzhi.minierp.vo.sales.SalesOrderVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -76,6 +77,17 @@ public class SalesOrderController {
         SalesOrderValidation.page(pageNum, pageSize);
         SalesOrderValidation.list(query);
         IPage<SalesOrderVO> result = salesOrderService.list(query, pageNum, pageSize);
+        return JsonResult.success(result);
+    }
+
+    /**
+     * 按与列表相同的权限和筛选条件统计订单 KPI 数量。
+     */
+    @GetMapping("/stat")
+    @PreAuthorize("hasAnyAuthority('sales-manager:sales-order:query', 'sales-manager:sales-order:query-all')")
+    public JsonResult<SalesOrderStatVO> stat(SalesOrderVO query) {
+        SalesOrderValidation.list(query);
+        SalesOrderStatVO result = salesOrderService.stat(query);
         return JsonResult.success(result);
     }
 
